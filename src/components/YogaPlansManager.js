@@ -21,6 +21,7 @@ import {
 } from "@mui/material";
 import { pubApi } from "../api";
 import { useTranslation } from "react-i18next";
+import { displayDate } from "../util/yoga";
 
 const SELLER = "/api/v1/yoga/seller";
 
@@ -117,7 +118,7 @@ const YogaPlansManager = () => {
       amountVnd: plan.amountVnd,
       state: plan.state,
       quotaType: plan.quotaType || QUOTA_DAYS,
-      consumed: usedOf(plan) > 0,
+      consumed: plan.quotaType === QUOTA_DAYS ? Boolean(plan.validFrom) : usedOf(plan) > 0,
     });
     setDialogOpen(true);
   };
@@ -241,15 +242,23 @@ const YogaPlansManager = () => {
                 <TableCell align="center">
                   <Stack spacing={0.25}>
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      {usedOf(plan)}/{plan.totalDays}
+                      {plan.quotaType === QUOTA_BOOKINGS
+                        ? `${usedOf(plan)}/${plan.totalDays}`
+                        : t("yogaPlans.daysRemaining", {
+                          remaining: plan.remainingDays,
+                          total: plan.totalDays,
+                        })}
                     </Typography>
-                    {/* The other count, always shown so days and bookings stay
-                        visibly different numbers whatever the unit is. */}
                     <Typography variant="caption" color="text.secondary">
                       {plan.quotaType === QUOTA_BOOKINGS
                         ? t("yogaPlans.daysUsed", { count: plan.usedDays })
-                        : t("yogaPlans.bookingsUsed", { count: plan.usedBookings })}
+                        : t("yogaPlans.validUntil", { date: displayDate(plan.validUntil) })}
                     </Typography>
+                    {plan.quotaType === QUOTA_DAYS && (
+                      <Typography variant="caption" color="text.secondary">
+                        {t("yogaPlans.bookingsUsed", { count: plan.usedBookings })}
+                      </Typography>
+                    )}
                   </Stack>
                 </TableCell>
                 <TableCell align="right">{formatVND(plan.amountVnd)} VND</TableCell>
@@ -263,8 +272,12 @@ const YogaPlansManager = () => {
                 <TableCell>
                   <Chip
                     size="small"
-                    color={plan.state === "ACTIVE" ? "success" : "default"}
-                    label={plan.state === "ACTIVE" ? t("common.active") : t("common.inactive")}
+                    color={plan.expired ? "error" : plan.state === "ACTIVE" ? "success" : "default"}
+                    label={plan.expired
+                      ? t("countdown.expired")
+                      : plan.state === "ACTIVE" ? t("common.active") : t("common.inactive")}
+                    onClick={() => { }}
+                    clickable={false}
                   />
                 </TableCell>
                 <TableCell align="right">

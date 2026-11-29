@@ -451,13 +451,38 @@ const ChatWidget = () => {
     }, [conversation, t]);
 
     return (
-        <Box sx={{ position: "fixed", right: { xs: 12, md: 24 }, bottom: { xs: 12, md: 24 }, zIndex: 1300 }}>
+        <Box
+            sx={{
+                position: "fixed",
+                // Safe-area insets keep the bubble off the home indicator and
+                // the notch in landscape; --vkb (useVisualViewport) lifts it
+                // clear of the on-screen keyboard, which `fixed` alone ignores
+                // on iOS Safari and Android Chrome.
+                right: {
+                    xs: "calc(12px + env(safe-area-inset-right, 0px))",
+                    md: "calc(24px + env(safe-area-inset-right, 0px))",
+                },
+                bottom: {
+                    xs: "calc(12px + env(safe-area-inset-bottom, 0px) + var(--vkb, 0px))",
+                    md: "calc(24px + env(safe-area-inset-bottom, 0px) + var(--vkb, 0px))",
+                },
+                zIndex: 1300,
+            }}
+        >
             {open ? (
                 <Paper
                     elevation={8}
                     sx={{
-                        width: { xs: "calc(100vw - 24px)", sm: 380 },
-                        height: { xs: "60dvh", sm: 480 },
+                        width: {
+                            xs: "calc(100vw - 24px - env(safe-area-inset-right, 0px))",
+                            sm: 380,
+                        },
+                        // Never taller than the band the visitor can actually
+                        // see, so the composer stays reachable while typing.
+                        height: {
+                            xs: "min(60dvh, calc(var(--vvh, 100dvh) - 24px))",
+                            sm: "min(480px, calc(var(--vvh, 100dvh) - 48px))",
+                        },
                         display: "flex",
                         flexDirection: "column",
                         overflow: "hidden",
@@ -506,7 +531,19 @@ const ChatWidget = () => {
                     </Stack>
                     <Divider />
 
-                    <Box ref={listRef} sx={{ flexGrow: 1, overflowY: "auto", px: 1.5, py: 1.5 }}>
+                    <Box
+                        ref={listRef}
+                        sx={{
+                            flexGrow: 1,
+                            overflowY: "auto",
+                            px: 1.5,
+                            py: 1.5,
+                            // Swiping to the end of the thread must not drag the
+                            // page behind the panel along with it.
+                            overscrollBehavior: "contain",
+                            WebkitOverflowScrolling: "touch",
+                        }}
+                    >
                         {messages.length === 0 && !starting ? (
                             <Typography variant="body2" color="text.secondary" sx={{ mt: 2, textAlign: "center" }}>
                                 {t("chat.empty")}
@@ -576,7 +613,13 @@ const ChatWidget = () => {
                             onChange={handleInputChange}
                             onKeyDown={handleKeyDown}
                             onPaste={attachmentDraft.pickFromClipboard}
-                            inputProps={{ maxLength: MAX_CONTENT_LENGTH }}
+                            inputProps={{
+                                maxLength: MAX_CONTENT_LENGTH,
+                                // The return key reads "Send" on the phone
+                                // keyboard, matching what Enter does here.
+                                enterKeyHint: "send",
+                                autoComplete: "off",
+                            }}
                             disabled={!conversation}
                         />
                         <IconButton

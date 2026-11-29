@@ -417,22 +417,33 @@ const SellerHome = () => {
             title={t("sellerHome.saleEnvironments")}
             description={t("sellerHome.saleEnvironmentsDesc")}
           >
-            <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              spacing={{ xs: 1.5, sm: 2 }}
+              alignItems={{ xs: "stretch", sm: "center" }}
+              useFlexGap
+              flexWrap="wrap"
+              sx={{ mb: 2 }}
+            >
               <TextField
                 size="small"
                 placeholder={t("sellerHome.searchByProduct")}
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
-                sx={{ minWidth: 250 }}
+                sx={{ minWidth: { xs: 0, sm: 250 } }}
               />
               <Button
                 variant="contained"
                 onClick={handleExportAll}
-                sx={{ whiteSpace: "nowrap" }}
+                sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
               >
                 {t("sellerHome.exportAll")}
               </Button>
-              <Typography variant="body2" color="text.secondary" sx={{ ml: "auto", whiteSpace: "nowrap" }}>
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ ml: { sm: "auto" }, whiteSpace: "nowrap" }}
+              >
                 {t("sellerHome.total")} {total} | {t("sellerHome.displaying")} {saleEnvs.filter((env) =>
                   !searchText ||
                   (env.productName || "").toLowerCase().includes(searchText.toLowerCase())
@@ -475,26 +486,25 @@ const SellerHome = () => {
                           }}
                           sx={{ cursor: env.publicLink ? "pointer" : "default" }}
                         >
-                          <TableCell
-                            onClick={(e) => {
-                              if (uuid) {
-                                e.stopPropagation();
-                                handleCopyText(`uuid-${uuid}`, uuid);
-                              }
-                            }}
-                          >
+                          <TableCell>
+                            {/* A real button, not a bare <a>: an anchor without
+                                href is unreachable by keyboard and its hit area
+                                on a phone is only the four characters. */}
                             {last4 ? (
-                              <a
-                                title={`Click to copy: ${uuid}`}
-                                style={{
-                                  textDecoration: "underline",
-                                  cursor: "pointer",
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                title={t("common.copyValue", { value: uuid })}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCopyText(`uuid-${uuid}`, uuid);
                                 }}
+                                sx={{ minWidth: 60, fontSize: "0.7rem" }}
                               >
                                 {copiedKey === `uuid-${uuid}`
                                   ? t("common.copied")
                                   : last4}
-                              </a>
+                              </Button>
                             ) : "\u2014"}
                           </TableCell>
                           <TableCell>{env.productName || "\u2014"}</TableCell>

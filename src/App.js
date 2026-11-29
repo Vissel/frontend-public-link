@@ -1,5 +1,5 @@
-import React from "react";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import React, { useEffect } from "react";
+import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 import LoginPage from "./page/LoginPage";
 import ChangePasswordPage from "./page/ChangePasswordPage";
 import AdminHomePage from "./page/AdminHomePage";
@@ -25,10 +25,33 @@ import RedirectionPage from "./page/RedirectionPage";
 import PublinkPage from "./page/PublinkPage";
 import Layout from "./Layout";
 import ChatNotifier from "./components/ChatNotifier";
+import useVisualViewport from "./hooks/useVisualViewport";
+
+/**
+ * A client-side route change keeps the scroll offset of the screen the visitor
+ * just left, which on a phone means arriving halfway down a new page. Nothing
+ * in the router restores it, so every navigation starts at the top.
+ */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  return null;
+}
 
 function App() {
+  // Publishes the visible viewport (--vvh / --vkb / --vot) once for the whole
+  // app, so the dialogs, the chat panel and the admin console can stay above
+  // the on-screen keyboard - which neither 100vh nor 100dvh accounts for on
+  // iOS Safari or Android Chrome.
+  useVisualViewport();
+
   return (
     <Router>
+      <ScrollToTop />
       <AuthProvider>
         {/* Lives outside the route tree on purpose: the unread badge in the
             header and the notification sound have to survive every navigation,

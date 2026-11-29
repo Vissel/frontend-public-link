@@ -27,6 +27,7 @@ import { useAuth } from "../AuthContext";
 import {
     addDays,
     currentHour,
+    displayDate,
     hourLabel,
     isoWeekday,
     shortDate,
@@ -499,18 +500,22 @@ const YogaSection = ({ token }) => {
             </Stack>
 
             {data?.buyerPlan && !sellerView && (
-                <Alert severity="info">
+                <Alert severity={data.buyerPlan.expired ? "warning" : "info"}>
                     {data.buyerPlan.quotaType === "BOOKINGS"
                         ? t("yoga.planBannerBookings", {
                             used: data.buyerPlan.usedBookings,
                             total: data.buyerPlan.totalDays,
                             remaining: data.buyerPlan.remainingDays,
                         })
-                        : t("yoga.planBanner", {
-                            used: data.buyerPlan.usedDays,
-                            total: data.buyerPlan.totalDays,
-                            remaining: data.buyerPlan.remainingDays,
-                        })}
+                        : data.buyerPlan.expired
+                            ? t("yoga.planBannerExpired", {
+                                date: displayDate(data.buyerPlan.validUntil),
+                            })
+                            : t("yoga.planBanner", {
+                                remaining: data.buyerPlan.remainingDays,
+                                total: data.buyerPlan.totalDays,
+                                date: displayDate(data.buyerPlan.validUntil),
+                            })}
                 </Alert>
             )}
             {!sellerView && !isAuthenticated && (
@@ -1062,7 +1067,7 @@ const YogaSection = ({ token }) => {
                             {" · "}
                             {t("yoga.capacity")}: {copySource?.capacity}
                         </Typography>
-                        <Stack direction="row" spacing={1}>
+                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
                             <TextField
                                 size="small"
                                 label={t("yoga.title")}
@@ -1087,15 +1092,22 @@ const YogaSection = ({ token }) => {
                             fullWidth by default, so the fields share the line
                             through flex basis; letting them wrap instead stacked
                             them and each floating label collided with the field
-                            above. */}
+                            above. On a phone the row becomes a column: three
+                            fields plus Delete cannot share 330px, and a date
+                            squeezed below ~110px hides its own dd/mm/yyyy. */}
                         <Stack spacing={2.5}>
                             {copyTargets.map((row, index) => (
-                                <Stack key={index} direction="row" spacing={1.5} alignItems="center">
+                                <Stack
+                                    key={index}
+                                    direction={{ xs: "column", sm: "row" }}
+                                    spacing={1.5}
+                                    alignItems={{ xs: "stretch", sm: "center" }}
+                                >
                                     <DatePicker
                                         label={t("yoga.date")}
                                         value={row.date ? dayjs(row.date) : null}
                                         onChange={(date) => updateCopyTarget(index, { date: date ? date.format("YYYY-MM-DD") : "" })}
-                                        slotProps={{ textField: { size: "small", sx: { flex: "1 1 42%", minWidth: 0 } } }}
+                                        slotProps={{ textField: { size: "small", sx: { flex: { sm: "1 1 42%" }, minWidth: 0 } } }}
                                     />
                                     <TextField
                                         size="small"
@@ -1104,7 +1116,7 @@ const YogaSection = ({ token }) => {
                                         value={row.startTime}
                                         onChange={(e) => updateCopyTarget(index, { startTime: e.target.value })}
                                         InputLabelProps={{ shrink: true }}
-                                        sx={{ flex: "1 1 26%", minWidth: 0 }}
+                                        sx={{ flex: { sm: "1 1 26%" }, minWidth: 0 }}
                                     />
                                     <TextField
                                         size="small"
@@ -1113,14 +1125,14 @@ const YogaSection = ({ token }) => {
                                         value={row.endTime}
                                         onChange={(e) => updateCopyTarget(index, { endTime: e.target.value })}
                                         InputLabelProps={{ shrink: true }}
-                                        sx={{ flex: "1 1 26%", minWidth: 0 }}
+                                        sx={{ flex: { sm: "1 1 26%" }, minWidth: 0 }}
                                     />
                                     <Button
                                         size="small"
                                         color="error"
                                         onClick={() => removeCopyTarget(index)}
                                         disabled={copyTargets.length === 1}
-                                        sx={{ flexShrink: 0 }}
+                                        sx={{ flexShrink: 0, alignSelf: { xs: "flex-end", sm: "auto" } }}
                                     >
                                         {t("common.delete")}
                                     </Button>

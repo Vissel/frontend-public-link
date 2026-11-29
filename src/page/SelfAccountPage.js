@@ -22,6 +22,7 @@ import ChangePasswordCard from "../components/ChangePasswordCard";
 import TransferInfoManager from "../components/TransferInfoManager";
 import YogaPlansManager from "../components/YogaPlansManager";
 import { useTranslation } from "react-i18next";
+import { displayDate } from "../util/yoga";
 
 const ACCOUNT = "/api/v1/account";
 const SELLER_PLAN = "/api/v1/sellerPlan";
@@ -292,21 +293,33 @@ const SelfAccountPage = () => {
                                             <TableCell align="center">
                                                 <Stack spacing={0.25}>
                                                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                                        {usedOf(plan)}/{plan.totalDays}
+                                                        {plan.quotaType === "BOOKINGS"
+                                                            ? `${usedOf(plan)}/${plan.totalDays}`
+                                                            : t("yogaPlans.daysRemaining", {
+                                                                remaining: plan.remainingDays,
+                                                                total: plan.totalDays,
+                                                            })}
                                                     </Typography>
                                                     <Typography variant="caption" color="text.secondary">
                                                         {plan.quotaType === "BOOKINGS"
                                                             ? t("yogaPlans.daysUsed", { count: plan.usedDays })
-                                                            : t("yogaPlans.bookingsUsed", { count: plan.usedBookings })}
+                                                            : t("yogaPlans.validUntil", { date: displayDate(plan.validUntil) })}
                                                     </Typography>
+                                                    {plan.quotaType !== "BOOKINGS" && (
+                                                        <Typography variant="caption" color="text.secondary">
+                                                            {t("yogaPlans.bookingsUsed", { count: plan.usedBookings })}
+                                                        </Typography>
+                                                    )}
                                                 </Stack>
                                             </TableCell>
                                             <TableCell align="right">{formatVND(plan.amountVnd)} VND</TableCell>
                                             <TableCell>
                                                 <Chip
                                                     size="small"
-                                                    color={plan.state === "ACTIVE" ? "success" : "default"}
-                                                    label={plan.state === "ACTIVE" ? t("common.active") : t("common.inactive")}
+                                                    color={plan.expired ? "error" : plan.state === "ACTIVE" ? "success" : "default"}
+                                                    label={plan.expired
+                                                        ? t("countdown.expired")
+                                                        : plan.state === "ACTIVE" ? t("common.active") : t("common.inactive")}
                                                     onClick={() => { }}
                                                     clickable={false}
                                                 />

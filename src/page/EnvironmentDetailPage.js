@@ -382,7 +382,7 @@ const EnvironmentDetailPage = () => {
                     </Stack>
                     <Divider sx={{ mb: 2 }} />
                     <TableContainer>
-                        <Table size="small">
+                        <Table size="small" sx={{ minWidth: 480 }}>
                             <TableHead>
                                 <TableRow>
                                     <TableCell>{t("environmentDetail.duration")}</TableCell>
@@ -421,7 +421,10 @@ const EnvironmentDetailPage = () => {
                         description={t("environmentDetail.ordersDesc")}
                     >
                         <TableContainer>
-                            <Table size="small">
+                            {/* Nine columns: keep them readable and let the
+                                container swipe instead of squeezing each cell
+                                into a single word per line. */}
+                            <Table size="small" sx={{ minWidth: 1080 }}>
                                 <TableHead>
                                     <TableRow>
                                         <TableCell>{t("environmentDetail.orderId")}</TableCell>

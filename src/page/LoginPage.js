@@ -202,6 +202,13 @@ const LoginPage = () => {
                 disabled={Boolean(urlUsername)}
                 onChange={(event) => setInputUsername(event.target.value)}
                 required
+                // iOS capitalises and autocorrects the first word of a text
+                // field by default, which silently breaks a login name.
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                inputProps={{ enterKeyHint: "next" }}
               />
               <TextField
                 label={t("login.password")}
@@ -209,6 +216,8 @@ const LoginPage = () => {
                 value={inputPassword}
                 onChange={(event) => setInputPassword(event.target.value)}
                 required
+                autoComplete="current-password"
+                inputProps={{ enterKeyHint: "go" }}
               />
               {requestUuid && (
                 <Typography

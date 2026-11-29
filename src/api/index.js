@@ -10,6 +10,10 @@ export const CHAT_CONTEXT_PATH = "/chat";
 // are permit-all at the gateway; writes (/comment/api/v1/comments/**) carry the JWT
 // the interceptor below attaches.
 export const COMMENT_CONTEXT_PATH = "/comment";
+// News service: same arrangement as comment. Public reads (/news/api/v1/public/**)
+// are permit-all; writes (/news/api/v1/posts/**) carry the JWT and guideline
+// creation (/news/api/v1/admin/**) is role-restricted at the gateway.
+export const NEWS_CONTEXT_PATH = "/news";
 
 const api = axios.create({
   baseURL: config.baseURL,
@@ -38,6 +42,15 @@ const chatApi = axios.create({
 // posting/editing/deleting rides the same JWT + X-User-ID the other instances attach.
 const commentApi = axios.create({
   baseURL: `${config.baseURL}${COMMENT_CONTEXT_PATH}`,
+  withCredentials: true,
+  timeout: config.timeout,
+  headers: { "ngrok-skip-browser-warning": "true" },
+});
+
+// News service calls. The feed is public; posting/voting ride the same JWT +
+// X-User-ID the other instances attach.
+const newsApi = axios.create({
+  baseURL: `${config.baseURL}${NEWS_CONTEXT_PATH}`,
   withCredentials: true,
   timeout: config.timeout,
   headers: { "ngrok-skip-browser-warning": "true" },
@@ -252,5 +265,15 @@ commentApi.interceptors.response.use(
   createResponseErrorHandler(commentApi)
 );
 
+// ── Wire up newsApi ─────────────────────────────────────────────────────────
+// Same split as commentApi: anonymous feed reads go through without a token,
+// writes carry the JWT and the refresh-on-401 path applies to them.
+newsApi.interceptors.request.use(createRequestInterceptor());
+
+newsApi.interceptors.response.use(
+  (response) => response,
+  createResponseErrorHandler(newsApi)
+);
+
 export default api;
-export { pubApi, chatApi, commentApi, config };
+export { pubApi, chatApi, commentApi, newsApi, config };

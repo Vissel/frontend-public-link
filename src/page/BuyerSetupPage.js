@@ -170,6 +170,8 @@ const BuyerSetupPage = () => {
                   }}
                   required
                   fullWidth
+                  autoComplete="new-password"
+                  inputProps={{ enterKeyHint: "next" }}
                   disabled={invalid}
                 />
               </Grid>
@@ -186,6 +188,8 @@ const BuyerSetupPage = () => {
                   }}
                   required
                   fullWidth
+                  autoComplete="new-password"
+                  inputProps={{ enterKeyHint: "done" }}
                   disabled={invalid}
                 />
               </Grid>

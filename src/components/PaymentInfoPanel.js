@@ -39,6 +39,10 @@ const PaymentInfoPanel = ({ info, token, status, defaultEmail = "", onConfirmed,
     const [contact, setContact] = useState({ email: defaultEmail || "", phone: "" });
     const [confirming, setConfirming] = useState(false);
     const [copyKey, setCopyKey] = useState("");
+    // A phone cannot scan its own screen: tapping a QR enlarges it so the
+    // visitor can screenshot it (banking apps scan from the gallery) or show
+    // it to a second device.
+    const [qrZoom, setQrZoom] = useState("");
 
     const effectiveStatus = status || info?.status;
     const canConfirm = Boolean(token) && effectiveStatus === "CREATE";
@@ -147,15 +151,37 @@ const PaymentInfoPanel = ({ info, token, status, defaultEmail = "", onConfirmed,
                             component="img"
                             src={info.qrUrl}
                             alt={t("payment.qrTitle")}
-                            sx={{ width: 260, height: 260, objectFit: "contain" }}
+                            onClick={() => setQrZoom(info.qrUrl)}
+                            sx={{
+                                width: 260,
+                                height: 260,
+                                maxWidth: "100%",
+                                objectFit: "contain",
+                                cursor: "zoom-in",
+                            }}
                         />
                         {info.qrAddInfo && (
-                            <Typography variant="caption" color="text.secondary">
+                            <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                align="center"
+                                sx={{ wordBreak: "break-all" }}
+                            >
                                 {t("payment.qrContent")}: {info.qrAddInfo}
                             </Typography>
                         )}
                         <Typography variant="caption" color="text.secondary" align="center">
                             {t("payment.qrHint")}
+                        </Typography>
+                        {/* The desktop hint assumes a second device; on a phone
+                            the visitor needs the screenshot route instead. */}
+                        <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            align="center"
+                            sx={{ display: { sm: "none" } }}
+                        >
+                            {t("payment.qrMobileHint")}
                         </Typography>
                     </Stack>
                 </CardWrapper>
@@ -195,18 +221,19 @@ const PaymentInfoPanel = ({ info, token, status, defaultEmail = "", onConfirmed,
                                         {transfer.issuerFullName}
                                     </Typography>
                                 )}
-                                <Stack direction="row" spacing={1} alignItems="center">
-                                    <Typography variant="body2">
+                                <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+                                    <Typography variant="body2" sx={{ minWidth: 0, wordBreak: "break-all" }}>
                                         {t("payment.field.accountNumber")}: {transfer.transferNumber}
                                     </Typography>
                                     <Button
                                         size="small"
+                                        sx={{ flexShrink: 0 }}
                                         onClick={() => handleCopy(`acc-${transfer.transferNumber}`, transfer.transferNumber)}
                                     >
                                         {copyKey === `acc-${transfer.transferNumber}` ? t("common.copied") : t("common.copy")}
                                     </Button>
                                 </Stack>
-                                <Typography variant="body2">
+                                <Typography variant="body2" sx={{ wordBreak: "break-word" }}>
                                     {t("payment.field.accountName")}: {transfer.accountName || "-"}
                                 </Typography>
                                 {transfer.qrImage && (
@@ -214,7 +241,15 @@ const PaymentInfoPanel = ({ info, token, status, defaultEmail = "", onConfirmed,
                                         component="img"
                                         src={transfer.qrImage}
                                         alt="payment qr"
-                                        sx={{ width: 220, height: 220, objectFit: "contain", alignSelf: "center" }}
+                                        onClick={() => setQrZoom(transfer.qrImage)}
+                                        sx={{
+                                            width: 220,
+                                            height: 220,
+                                            maxWidth: "100%",
+                                            objectFit: "contain",
+                                            alignSelf: "center",
+                                            cursor: "zoom-in",
+                                        }}
                                     />
                                 )}
                                 {transfer.defaultMessage && (
@@ -259,14 +294,25 @@ const PaymentInfoPanel = ({ info, token, status, defaultEmail = "", onConfirmed,
                         <TextField
                             size="small"
                             label={t("payment.field.email")}
+                            type="email"
                             value={contact.email}
                             onChange={(event) => setContact((prev) => ({ ...prev, email: event.target.value }))}
+                            autoComplete="email"
+                            inputMode="email"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            inputProps={{ enterKeyHint: "next" }}
                         />
                         <TextField
                             size="small"
                             label={t("payment.field.phone")}
+                            type="tel"
                             value={contact.phone}
                             onChange={(event) => setContact((prev) => ({ ...prev, phone: event.target.value }))}
+                            autoComplete="tel"
+                            inputMode="tel"
+                            inputProps={{ enterKeyHint: "done" }}
                         />
                     </Stack>
                 </DialogContent>
@@ -277,6 +323,38 @@ const PaymentInfoPanel = ({ info, token, status, defaultEmail = "", onConfirmed,
                     <Button variant="contained" onClick={handleConfirm} disabled={confirming}>
                         {t("common.confirm")}
                     </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Enlarged QR: the visitor screenshots it from here, because a
+                phone camera cannot scan the screen it is looking at. */}
+            <Dialog open={Boolean(qrZoom)} onClose={() => setQrZoom("")} maxWidth="xs" fullWidth>
+                <DialogTitle sx={{ pb: 1 }}>{t("payment.qrTitle")}</DialogTitle>
+                <DialogContent>
+                    <Stack spacing={1.5} alignItems="center">
+                        <Box
+                            component="img"
+                            src={qrZoom}
+                            alt={t("payment.qrTitle")}
+                            sx={{ width: "100%", maxWidth: 420, aspectRatio: "1 / 1", objectFit: "contain" }}
+                        />
+                        {info.qrAddInfo && (
+                            <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                align="center"
+                                sx={{ wordBreak: "break-all" }}
+                            >
+                                {t("payment.qrContent")}: {info.qrAddInfo}
+                            </Typography>
+                        )}
+                        <Typography variant="caption" color="text.secondary" align="center">
+                            {t("payment.qrMobileHint")}
+                        </Typography>
+                    </Stack>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setQrZoom("")}>{t("common.close")}</Button>
                 </DialogActions>
             </Dialog>
         </>

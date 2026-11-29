@@ -51,3 +51,11 @@ export const shortDate = (iso) => {
   const d = parseIsoDate(iso);
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 };
+
+/** Day-first display for package validity dates, including the year. */
+export const displayDate = (iso) => {
+  if (!iso) return "—";
+  const d = parseIsoDate(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+};

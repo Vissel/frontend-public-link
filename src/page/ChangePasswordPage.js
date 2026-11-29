@@ -139,6 +139,8 @@ const ChangePasswordPage = () => {
                                 value={newPassword}
                                 onChange={(event) => setNewPassword(event.target.value)}
                                 required
+                                autoComplete="new-password"
+                                inputProps={{ enterKeyHint: "next" }}
                             />
                             <TextField
                                 label={t("changePassword.confirmPassword")}
@@ -146,6 +148,8 @@ const ChangePasswordPage = () => {
                                 value={confirmPassword}
                                 onChange={(event) => setConfirmPassword(event.target.value)}
                                 required
+                                autoComplete="new-password"
+                                inputProps={{ enterKeyHint: "done" }}
                             />
                             <Button
                                 type="submit"

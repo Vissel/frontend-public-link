@@ -44,6 +44,12 @@ const fill = (current, next, confirm = next) => {
 
 const submit = () => fireEvent.click(screen.getByRole("button", { name: "Change password" }));
 
+/** The card renders collapsed, so a flow has to open it before it can type. */
+const renderOpen = () => {
+    render(<ChangePasswordCard />);
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+};
+
 /** Reject like axios does when the account service answers with a status. */
 const rejectWith = (status, errorMessage) => {
     pubApi.post.mockRejectedValue({ response: { status, data: { errorMessage } } });
@@ -65,8 +71,29 @@ afterAll(() => {
 });
 
 describe("ChangePasswordCard", () => {
-    it("refuses to send an empty form and asks for the current password", async () => {
+    it("keeps the form hidden until the heading is clicked", () => {
         render(<ChangePasswordCard />);
+
+        expect(screen.getByRole("button", { name: "Expand" })).toHaveAttribute("aria-expanded", "false");
+        expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+        expect(screen.getByText("Open this section to change your password.")).toBeInTheDocument();
+    });
+
+    it("reveals the form on click and takes it away again on the second click", async () => {
+        render(<ChangePasswordCard />);
+
+        fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+
+        expect(screen.getByRole("button", { name: "Collapse" })).toHaveAttribute("aria-expanded", "true");
+        expect(screen.getByLabelText("Current password")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+
+        await waitFor(() => expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument());
+    });
+
+    it("refuses to send an empty form and asks for the current password", async () => {
+        renderOpen();
 
         submit();
 
@@ -75,7 +102,7 @@ describe("ChangePasswordCard", () => {
     });
 
     it("rejects a new password shorter than the server's minimum", async () => {
-        render(<ChangePasswordCard />);
+        renderOpen();
 
         fill(CURRENT, "short");
 
@@ -86,7 +113,7 @@ describe("ChangePasswordCard", () => {
     });
 
     it("rejects reusing the current password as the new one", async () => {
-        render(<ChangePasswordCard />);
+        renderOpen();
 
         fill(CURRENT, CURRENT);
 
@@ -97,7 +124,7 @@ describe("ChangePasswordCard", () => {
     });
 
     it("rejects a confirmation that does not match", async () => {
-        render(<ChangePasswordCard />);
+        renderOpen();
 
         fill(CURRENT, NEXT, "different789");
 
@@ -108,7 +135,7 @@ describe("ChangePasswordCard", () => {
     });
 
     it("sends both passwords encrypted, without the username, then clears the form", async () => {
-        render(<ChangePasswordCard />);
+        renderOpen();
 
         fill(CURRENT, NEXT);
         submit();
@@ -129,7 +156,7 @@ describe("ChangePasswordCard", () => {
     });
 
     it("puts the server's rejection of the current password back on that field", async () => {
-        render(<ChangePasswordCard />);
+        renderOpen();
         rejectWith(403, "Current password is not correct");
 
         fill(CURRENT, NEXT);
@@ -141,7 +168,7 @@ describe("ChangePasswordCard", () => {
     });
 
     it("puts the server's rejection of the new password on that field", async () => {
-        render(<ChangePasswordCard />);
+        renderOpen();
         rejectWith(400, "New password must be at least 8 characters");
 
         fill(CURRENT, NEXT);
@@ -152,7 +179,7 @@ describe("ChangePasswordCard", () => {
     });
 
     it("falls back to a general alert when the failure is not a field problem", async () => {
-        render(<ChangePasswordCard />);
+        renderOpen();
         rejectWith(502, "Account service is not reachable");
 
         fill(CURRENT, NEXT);
@@ -167,7 +194,7 @@ describe("ChangePasswordCard", () => {
         pubApi.post.mockReturnValue(new Promise((resolve) => {
             release = resolve;
         }));
-        render(<ChangePasswordCard />);
+        renderOpen();
 
         fill(CURRENT, NEXT);
         submit();

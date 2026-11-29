@@ -11,6 +11,8 @@ function Footer() {
         borderTop: "1px solid",
         borderColor: "divider",
         backgroundColor: "rgba(255, 255, 255, 0.84)",
+        // Home-indicator clearance on iOS; 0 everywhere else.
+        pb: "env(safe-area-inset-bottom)",
       }}
     >
       <Container maxWidth="lg">

@@ -32,6 +32,8 @@ import {
     groupColor,
     homeRouteFor,
     normalizeGroup,
+    PLAN_GROUP_BOOKING,
+    PLAN_GROUP_PRODUCT,
 } from "../util/planGroup";
 import { useAuth } from "../AuthContext";
 import { useTranslation } from "react-i18next";
@@ -152,6 +154,25 @@ const MorePlanPage = () => {
     // which are not visible in any list this screen receives.
     const freePlanUsed = Boolean(state?.freePlanUsed);
 
+    // The catalog holds both price lists and the buy tab shows them as two
+    // separated sections: a seller who now also runs yoga classes must be able
+    // to see - and buy - the booking list without asking an admin.
+    const groupedCatalog = useMemo(() => {
+        const byGroup = { [PLAN_GROUP_PRODUCT]: [], [PLAN_GROUP_BOOKING]: [] };
+        plans.forEach((plan) => {
+            byGroup[normalizeGroup(plan.planGroup)].push(plan);
+        });
+        return byGroup;
+    }, [plans]);
+    // The account's own group leads, the other one follows; a group with no
+    // plan on sale gets no empty section.
+    const catalogSections = useMemo(() => {
+        const other = purpose === PLAN_GROUP_PRODUCT ? PLAN_GROUP_BOOKING : PLAN_GROUP_PRODUCT;
+        return [purpose, other]
+            .map((group) => ({ group, items: groupedCatalog[group] }))
+            .filter((section) => section.items.length > 0);
+    }, [groupedCatalog, purpose]);
+
     // The order leaving the open list is the admin marking it paid, which is the
     // news the polling waits for. Tracked from an effect rather than inside the
     // fetch, so nothing else has to happen while a state updater runs.
@@ -187,8 +208,13 @@ const MorePlanPage = () => {
         let cancelled = false;
         setCatalogLoading(true);
         setCatalogError("");
+        // No group parameter on purpose: the buy tab shows BOTH price lists as
+        // separated sections, and the backend already sells any group here
+        // (buyMore looks the plan up in the whole catalog). Fetching per group
+        // also raced moreState - the first request went out before planPurpose
+        // arrived, so an account could be shown the other group's list.
         pubApi
-            .get("/api/v1/publish/plans", { params: { group: purpose } })
+            .get("/api/v1/publish/plans")
             .then((res) => {
                 if (!cancelled) {
                     setPlans(res.data?.items || []);
@@ -209,7 +235,7 @@ const MorePlanPage = () => {
         return () => {
             cancelled = true;
         };
-    }, [catalogLoaded, plans.length, isOpenOrder, catalogAttempt, purpose, t]);
+    }, [catalogLoaded, plans.length, isOpenOrder, catalogAttempt, t]);
 
     // Wrapped in its own memo: `state?.activePlans || []` would otherwise hand
     // the memo below a fresh array on every render and defeat it.
@@ -439,6 +465,83 @@ const MorePlanPage = () => {
 
     const pending = state?.pendingPayment;
 
+    /**
+     * One price card. Shared by both group sections so a booking plan and a
+     * product plan can never look different apart from their section.
+     */
+    const renderPlanCard = (plan) => {
+        const isSelected = selectedPlan === plan.planCode;
+        // Buying more is not a second chance at the
+        // one-time free plan, so it is greyed out here
+        // exactly as on the onboarding screen.
+        const free = Number(plan.fee) === 0;
+        const freeBlocked = free && freePlanUsed;
+        return (
+            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={plan.planCode}>
+                <Card
+                    variant="outlined"
+                    sx={{
+                        height: "100%",
+                        borderColor: isSelected ? "primary.main" : "divider",
+                        borderWidth: isSelected ? 2 : 1,
+                        opacity: freeBlocked ? 0.6 : 1,
+                    }}
+                >
+                    <CardActionArea
+                        disabled={freeBlocked}
+                        onClick={() => setWindowPlan(plan)}
+                        sx={{ height: "100%" }}
+                    >
+                        <Stack spacing={1} sx={{ p: 2 }}>
+                            <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+                                <Typography variant="h5" sx={{ fontWeight: 700 }}>
+                                    {formatVND(plan.fee)} VND
+                                </Typography>
+                                {isSelected && (
+                                    <Chip
+                                        size="small"
+                                        color="primary"
+                                        onClick={() => { }}
+                                        clickable={false}
+                                        label={t("morePlan.selected")}
+                                    />
+                                )}
+                                {freeBlocked && (
+                                    <Chip
+                                        size="small"
+                                        variant="outlined"
+                                        color="warning"
+                                        onClick={() => { }}
+                                        clickable={false}
+                                        label={t("plans.freeUsed")}
+                                    />
+                                )}
+                            </Stack>
+                            <Typography variant="body2" color="text.secondary">
+                                {plan.planDay} {t("payment.unit.day")} · {plan.envCount} {t("payment.unit.link")}
+                            </Typography>
+                            {free && !freeBlocked && (
+                                <Typography variant="caption" color="success.main">
+                                    {t("plans.freeAutoNote")}
+                                </Typography>
+                            )}
+                            {freeBlocked && (
+                                <Typography variant="caption" color="text.secondary">
+                                    {t("plans.freeUsedNote")}
+                                </Typography>
+                            )}
+                            {plan.description && (
+                                <Typography variant="body2" sx={{ whiteSpace: "pre-line" }}>
+                                    {plan.description}
+                                </Typography>
+                            )}
+                        </Stack>
+                    </CardActionArea>
+                </Card>
+            </Grid>
+        );
+    };
+
     return (
         <PageContainer maxWidth="md">
             <Stack spacing={3}>
@@ -600,7 +703,16 @@ const MorePlanPage = () => {
                 {!isOpenOrder && state && (
                     <CardWrapper>
                         <Stack spacing={2}>
-                            <Tabs value={tab} onChange={(event, value) => setTab(value)}>
+                            <Tabs
+                                value={tab}
+                                onChange={(event, value) => setTab(value)}
+                                // Three long labels do not fit a 360px screen:
+                                // let the strip scroll instead of wrapping every
+                                // label onto two lines.
+                                variant="scrollable"
+                                scrollButtons="auto"
+                                allowScrollButtonsMobile
+                            >
                                 <Tab label={t("morePlan.tabs.buy")} />
                                 <Tab label={t("morePlan.tabs.extend")} />
                                 <Tab label={t("morePlan.tabs.convert")} />
@@ -608,16 +720,12 @@ const MorePlanPage = () => {
 
                             {tab === 0 && (
                                 <Stack spacing={2}>
-                                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                                        <Chip
-                                            size="small"
-                                            color={purposeColor}
-                                            onClick={() => { }}
-                                            clickable={false}
-                                            label={t(`plans.group.${purpose}.label`)}
-                                        />
+                                    <Stack spacing={0.5}>
                                         <Typography variant="body2" color="text.secondary">
                                             {t("morePlan.catalogHint")}
+                                        </Typography>
+                                        <Typography variant="body2" color="text.secondary">
+                                            {t("morePlan.buyGroupsNote")}
                                         </Typography>
                                     </Stack>
 
@@ -654,80 +762,27 @@ const MorePlanPage = () => {
                                     )}
 
                                     {!catalogLoading && plans.length > 0 && (
-                                        <Grid container spacing={2}>
-                                            {plans.map((plan) => {
-                                                const isSelected = selectedPlan === plan.planCode;
-                                                // Buying more is not a second chance at the
-                                                // one-time free plan, so it is greyed out here
-                                                // exactly as on the onboarding screen.
-                                                const free = Number(plan.fee) === 0;
-                                                const freeBlocked = free && freePlanUsed;
-                                                return (
-                                                    <Grid size={{ xs: 12, sm: 6, md: 4 }} key={plan.planCode}>
-                                                        <Card
-                                                            variant="outlined"
-                                                            sx={{
-                                                                height: "100%",
-                                                                borderColor: isSelected ? "primary.main" : "divider",
-                                                                borderWidth: isSelected ? 2 : 1,
-                                                                opacity: freeBlocked ? 0.6 : 1,
-                                                            }}
-                                                        >
-                                                            <CardActionArea
-                                                                disabled={freeBlocked}
-                                                                onClick={() => setWindowPlan(plan)}
-                                                                sx={{ height: "100%" }}
-                                                            >
-                                                                <Stack spacing={1} sx={{ p: 2 }}>
-                                                                    <Stack direction="row" justifyContent="space-between" alignItems="baseline">
-                                                                        <Typography variant="h5" sx={{ fontWeight: 700 }}>
-                                                                            {formatVND(plan.fee)} VND
-                                                                        </Typography>
-                                                                        {isSelected && (
-                                                                            <Chip
-                                                                                size="small"
-                                                                                color="primary"
-                                                                                onClick={() => { }}
-                                                                                clickable={false}
-                                                                                label={t("morePlan.selected")}
-                                                                            />
-                                                                        )}
-                                                                        {freeBlocked && (
-                                                                            <Chip
-                                                                                size="small"
-                                                                                variant="outlined"
-                                                                                color="warning"
-                                                                                onClick={() => { }}
-                                                                                clickable={false}
-                                                                                label={t("plans.freeUsed")}
-                                                                            />
-                                                                        )}
-                                                                    </Stack>
-                                                                    <Typography variant="body2" color="text.secondary">
-                                                                        {plan.planDay} {t("payment.unit.day")} · {plan.envCount} {t("payment.unit.link")}
-                                                                    </Typography>
-                                                                    {free && !freeBlocked && (
-                                                                        <Typography variant="caption" color="success.main">
-                                                                            {t("plans.freeAutoNote")}
-                                                                        </Typography>
-                                                                    )}
-                                                                    {freeBlocked && (
-                                                                        <Typography variant="caption" color="text.secondary">
-                                                                            {t("plans.freeUsedNote")}
-                                                                        </Typography>
-                                                                    )}
-                                                                    {plan.description && (
-                                                                        <Typography variant="body2" sx={{ whiteSpace: "pre-line" }}>
-                                                                            {plan.description}
-                                                                        </Typography>
-                                                                    )}
-                                                                </Stack>
-                                                            </CardActionArea>
-                                                        </Card>
+                                        <Stack spacing={3}>
+                                            {catalogSections.map(({ group, items }) => (
+                                                <Stack spacing={1.5} key={group}>
+                                                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                                                        <Chip
+                                                            size="small"
+                                                            color={groupColor(group)}
+                                                            onClick={() => { }}
+                                                            clickable={false}
+                                                            label={t(`plans.group.${group}.label`)}
+                                                        />
+                                                        <Typography variant="body2" color="text.secondary">
+                                                            {t(`plans.group.${group}.hint`)}
+                                                        </Typography>
+                                                    </Stack>
+                                                    <Grid container spacing={2}>
+                                                        {items.map(renderPlanCard)}
                                                     </Grid>
-                                                );
-                                            })}
-                                        </Grid>
+                                                </Stack>
+                                            ))}
+                                        </Stack>
                                     )}
 
                                     <Divider />

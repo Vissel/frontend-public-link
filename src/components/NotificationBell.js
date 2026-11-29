@@ -251,7 +251,13 @@ const NotificationBell = () => {
                 transformOrigin={{ vertical: "top", horizontal: "right" }}
                 slotProps={{
                     paper: {
-                        sx: { width: { xs: 320, sm: 380 }, maxHeight: 420 },
+                        sx: {
+                            // A 320px panel overflows a 320px phone, and a fixed
+                            // 420px list can run under the on-screen keyboard.
+                            width: { xs: "min(320px, calc(100vw - 24px))", sm: 380 },
+                            maxWidth: "calc(100vw - 24px)",
+                            maxHeight: "min(420px, calc(var(--vvh, 100dvh) - 96px))",
+                        },
                     },
                 }}
             >

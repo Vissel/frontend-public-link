@@ -54,6 +54,42 @@ function Header() {
     i18n.changeLanguage(lang);
   };
 
+  // The nav entries are data rather than a wall of JSX because on a phone they
+  // move to their own swipeable row and disappear entirely when there is
+  // nowhere to go (an empty row would still cost vertical space).
+  const navItems = [];
+  if (isAuthenticated && location.pathname !== homeTarget) {
+    navItems.push({ to: homeTarget, label: t("header.workspace"), variant: "text" });
+  }
+  // Buying more capacity is open to every account that can own a plan, so it
+  // sits next to the workspace rather than inside the setup page, which
+  // sellers only reach as a read-only view.
+  if (isAuthenticated && !isAdmin) {
+    navItems.push({
+      to: "/morePlan",
+      label: t("header.morePlan"),
+      variant: location.pathname === "/morePlan" ? "contained" : "text",
+    });
+  }
+  // Admins keep the setup screen. Sellers and buyers reach their own settings,
+  // plans and transfer accounts from the identity block of the account menu
+  // (/self), so there is no header entry for them.
+  if (isAuthenticated && isAdmin) {
+    navItems.push({ to: "/setup", label: t("header.setup"), variant: "text" });
+  }
+  if (!isAuthenticated) {
+    navItems.push({
+      to: registerTarget,
+      label: t("header.register"),
+      variant: location.pathname === "/register" ? "contained" : "outlined",
+    });
+    navItems.push({
+      to: loginTarget,
+      label: t("header.login"),
+      variant: location.pathname === "/login" ? "contained" : "text",
+    });
+  }
+
   return (
     <AppBar
       position="sticky"
@@ -70,8 +106,9 @@ function Header() {
         <Toolbar
           disableGutters
           sx={{
-            minHeight: { xs: 72, md: 80 },
-            gap: 2,
+            minHeight: { xs: 56, md: 80 },
+            gap: { xs: 1, md: 2 },
+            flexWrap: { xs: "wrap", md: "nowrap" },
           }}
         >
           <Stack
@@ -85,6 +122,8 @@ function Header() {
               color: "inherit",
               textDecoration: "none",
               minWidth: 0,
+              order: { xs: 1, md: 1 },
+              flexShrink: 1,
             }}
           >
             <Box
@@ -92,29 +131,38 @@ function Header() {
               src="/img/logo-3.png"
               alt="Public link"
               sx={{
-                width: 56,
-                height: 56,
+                width: { xs: 40, md: 56 },
+                height: { xs: 40, md: 56 },
                 borderRadius: 2,
                 objectFit: "cover",
                 boxShadow: "0 12px 24px rgba(15, 76, 129, 0.18)",
               }}
             />
             <Box sx={{ minWidth: 0 }}>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700 }}>
                 {t("header.publicLink")}
               </Typography>
-              <Typography variant="body2" color="text.secondary" noWrap>
+              {/* The tagline is the first thing to go on a phone: it competes
+                  with the buttons for the same 375px. */}
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                noWrap
+                sx={{ display: { xs: "none", sm: "block" } }}
+              >
                 {t("header.tagline")}
               </Typography>
             </Box>
           </Stack>
 
+          {/* Identity cluster stays on the first row on every screen size -
+              these are the controls a visitor reaches for mid-page. */}
           <Stack
             direction="row"
-            spacing={1}
+            spacing={0.5}
             alignItems="center"
             justifyContent="flex-end"
-            flexWrap="wrap"
+            sx={{ order: { xs: 2, md: 3 }, flexShrink: 0 }}
           >
             <Button
               variant={i18n.language === "en" ? "contained" : "outlined"}
@@ -132,58 +180,50 @@ function Header() {
             >
               VI
             </Button>
-            {isAuthenticated && location.pathname !== homeTarget && (
-              <Button component={RouterLink} to={homeTarget} variant="text">
-                {t("header.workspace")}
-              </Button>
-            )}
-            {/* Buying more capacity is open to every account that can own a
-                plan, so it sits next to the workspace rather than inside the
-                setup page, which sellers only reach as a read-only view. */}
-            {isAuthenticated && !isAdmin && (
-              <Button
-                component={RouterLink}
-                to="/morePlan"
-                variant={location.pathname === "/morePlan" ? "contained" : "text"}
-              >
-                {t("header.morePlan")}
-              </Button>
-            )}
-            {/* Admins keep the setup screen. Sellers and buyers reach their own
-                settings, plans and transfer accounts from the identity block of
-                the account menu (/self), so there is no header entry for them. */}
-            {isAuthenticated && normalizedRole === "admin" && (
-              <Button component={RouterLink} to="/setup" variant="text">
-                {t("header.setup")}
-              </Button>
-            )}
-            {/* Chat moved into the account menu, unread badge on the avatar. */}
             {/* Every signed-in role gets the bell: the endpoints are
                 identity-scoped, not role-scoped, so a buyer now sees the
                 "plan activated" news their purchase ends with, and the admin
                 keeps the payment confirmations they act on. */}
             {isAuthenticated && <NotificationBell />}
             {isAuthenticated && <AccountMenu />}
-
-            {!isAuthenticated && (
-              <Button
-                component={RouterLink}
-                to={registerTarget}
-                variant={location.pathname === "/register" ? "contained" : "outlined"}
-              >
-                {t("header.register")}
-              </Button>
-            )}
-            {!isAuthenticated && (
-              <Button
-                component={RouterLink}
-                to={loginTarget}
-                variant={location.pathname === "/login" ? "contained" : "text"}
-              >
-                {t("header.login")}
-              </Button>
-            )}
           </Stack>
+
+          {navItems.length > 0 && (
+            <Stack
+              component="nav"
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              sx={{
+                order: { xs: 3, md: 2 },
+                flexGrow: { md: 1 },
+                // Own row on a phone, and swipeable rather than wrapping: a
+                // three-line header would eat a third of a small screen.
+                flexBasis: { xs: "100%", md: "auto" },
+                justifyContent: { xs: "flex-start", md: "flex-end" },
+                flexWrap: "nowrap",
+                overflowX: { xs: "auto", md: "visible" },
+                overscrollBehaviorX: "contain",
+                WebkitOverflowScrolling: "touch",
+                scrollbarWidth: "none",
+                msOverflowStyle: "none",
+                "&::-webkit-scrollbar": { display: "none" },
+                pb: { xs: 0.5, md: 0 },
+              }}
+            >
+              {navItems.map((item) => (
+                <Button
+                  key={item.to}
+                  component={RouterLink}
+                  to={item.to}
+                  variant={item.variant}
+                  sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </Stack>
+          )}
         </Toolbar>
       </Container>
     </AppBar>

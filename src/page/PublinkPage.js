@@ -545,7 +545,7 @@ const PublinkPage = () => {
                     }
                     action={
                         isSeller ? (
-                            <Stack direction="row" spacing={1} alignItems="center">
+                            <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                                 <Button variant="outlined" onClick={handleShareLink}>
                                     {linkCopied ? t("common.copied") : t("publink.shareLink")}
                                 </Button>
@@ -791,7 +791,10 @@ const PublinkPage = () => {
                         description={t("publink.ordersDesc")}
                     >
                         <TableContainer>
-                            <Table size="small">
+                            {/* Seven columns cannot share a phone's width: the
+                                table keeps a readable minimum and the container
+                                swipes sideways instead of crushing every cell. */}
+                            <Table size="small" sx={{ minWidth: 840 }}>
                                 <TableHead>
                                     <TableRow>
                                         <TableCell>{t("publink.time")}</TableCell>
@@ -944,13 +947,16 @@ const PublinkPage = () => {
                                 onChange={(e) => setBuyerName(e.target.value)}
                                 required
                                 fullWidth
+                                autoComplete="name"
+                                autoCapitalize="words"
+                                inputProps={{ enterKeyHint: "next" }}
                             />
                             <TextField
                                 label={t("publink.amount")}
                                 type="number"
                                 value={orderAmount}
                                 onChange={(e) => setOrderAmount(parseInt(e.target.value, 10) || 1)}
-                                inputProps={{ min: 1 }}
+                                inputProps={{ min: 1, inputMode: "numeric", enterKeyHint: "done" }}
                                 fullWidth
                             />
                             <TextField
@@ -967,7 +973,10 @@ const PublinkPage = () => {
                                 variant="contained"
                                 size="large"
                                 disabled={submitting || !buyerName}
-                                sx={{ alignSelf: "flex-start" }}
+                                // Full width on a phone: the thumb reaches it
+                                // wherever it rests, and it is the whole point
+                                // of the form.
+                                sx={{ alignSelf: { xs: "stretch", sm: "flex-start" } }}
                             >
                                 {submitting ? t("publink.placingOrder") : t("publink.placeOrderButton")}
                             </Button>

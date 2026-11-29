@@ -44,7 +44,10 @@ const FALLBACK_POLL_MS = 15000;
 const TYPING_BEACON_MS = 3000;
 // Viewport minus header (80) and footer (~90): the console is a two-pane app
 // window, not a scrolling page, which is what makes it feel like WhatsApp Web.
-const PANE_HEIGHT = "calc(100dvh - 190px)";
+// --vvh (useVisualViewport) is the height the visitor can actually see, so the
+// composer stays above the on-screen keyboard on a phone instead of hiding
+// behind it - 100dvh does not shrink when the keyboard opens.
+const PANE_HEIGHT = "calc(var(--vvh, 100dvh) - 190px)";
 
 const SearchSvgIcon = (props) => (
     <SvgIcon {...props} viewBox="0 0 24 24">
@@ -532,7 +535,7 @@ const AdminChatPage = () => {
     const showThreadOnMobile = Boolean(selectedUuid);
 
     return (
-        <Box sx={{ px: { xs: 1, md: 2 }, py: 1, height: PANE_HEIGHT, minHeight: 480, display: "flex", flexDirection: "column" }}>
+        <Box sx={{ px: { xs: 1, md: 2 }, py: 1, height: PANE_HEIGHT, minHeight: { xs: 360, md: 480 }, display: "flex", flexDirection: "column" }}>
             <Stack direction="row" spacing={1.5} alignItems="center" sx={{ pb: 1, flexWrap: "wrap", rowGap: 1 }}>
                 <Typography variant="h6" sx={{ fontWeight: 700 }}>
                     {t("adminChat.title")}
@@ -599,7 +602,7 @@ const AdminChatPage = () => {
                             }}
                         />
                     </Box>
-                    <List disablePadding sx={{ flex: 1, overflowY: "auto" }}>
+                    <List disablePadding sx={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain" }}>
                         {visibleConversations.map((conversation) => {
                             const unread = conversation.unreadCount || 0;
                             const isTyping = Boolean(typingPeers[conversation.uuid]);
@@ -750,6 +753,10 @@ const AdminChatPage = () => {
                                     flex: 1,
                                     minHeight: 0,
                                     overflowY: "auto",
+                                    // Reaching the end of the thread must not
+                                    // start scrolling the page behind it.
+                                    overscrollBehavior: "contain",
+                                    WebkitOverflowScrolling: "touch",
                                     px: { xs: 1.5, md: 4 },
                                     py: 2,
                                     bgcolor: "rgba(0,0,0,0.02)",
@@ -842,6 +849,12 @@ const AdminChatPage = () => {
                                             event.preventDefault();
                                             handleSend();
                                         }
+                                    }}
+                                    inputProps={{
+                                        // Phone keyboards label the return key
+                                        // "Send", matching what Enter does.
+                                        enterKeyHint: "send",
+                                        autoComplete: "off",
                                     }}
                                 />
                                 <IconButton

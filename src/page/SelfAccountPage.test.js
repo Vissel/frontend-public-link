@@ -34,9 +34,10 @@ const profile = (overrides = {}) => ({
     ...overrides,
 });
 
-const stubLoad = (nextProfile) => {
+const stubLoad = (nextProfile, packages = []) => {
     pubApi.get.mockImplementation((url) => {
         if (url.endsWith("/self")) return Promise.resolve({ data: nextProfile });
+        if (url.endsWith("/myPackages")) return Promise.resolve({ data: packages });
         return Promise.resolve({ data: [] });
     });
     pubApi.post.mockResolvedValue({ data: nextProfile });
@@ -45,8 +46,8 @@ const stubLoad = (nextProfile) => {
 const saveButton = () => screen.getByRole("button", { name: "Save changes" });
 
 /** Render and wait until the loaded profile has actually reached the fields. */
-const renderLoaded = async (nextProfile) => {
-    stubLoad(nextProfile);
+const renderLoaded = async (nextProfile, packages = []) => {
+    stubLoad(nextProfile, packages);
     render(<SelfAccountPage />);
     await screen.findByDisplayValue(nextProfile.name);
 };
@@ -99,6 +100,28 @@ describe("SelfAccountPage account section", () => {
             expect.stringContaining("/profile"),
             { name: "Micro One", email: "micro@example.com" }
         ));
+    });
+
+    it("shows a date package counting down even when it has no bookings", async () => {
+        await renderLoaded(profile(), [{
+            sellerPlanCode: "plan-1",
+            envId: "env-1",
+            productName: "Yoga",
+            sellerUsername: "seller01",
+            quotaType: "DAYS",
+            totalDays: 7,
+            usedDays: 2,
+            usedBookings: 0,
+            remainingDays: 5,
+            validUntil: "2026-12-04",
+            expired: false,
+            state: "ACTIVE",
+            amountVnd: 15000,
+        }]);
+
+        expect(await screen.findByText("5/7 days left")).toBeInTheDocument();
+        expect(screen.getByText("Valid until 04/12/2026")).toBeInTheDocument();
+        expect(screen.getByText("0 bookings used")).toBeInTheDocument();
     });
 
     it("presents an already set email as read-only", async () => {

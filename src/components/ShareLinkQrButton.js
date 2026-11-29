@@ -133,7 +133,14 @@ const ShareLinkQrButton = ({ url }) => {
                                     component="img"
                                     src={dataUrl}
                                     alt={t("shareQr.title")}
-                                    sx={{ width: 216, height: 216 }}
+                                    sx={{
+                                        // A phone fills the dialog with the QR:
+                                        // the bigger it is, the easier it is for
+                                        // a second camera to pick up.
+                                        width: { xs: "100%", sm: 216 },
+                                        maxWidth: 280,
+                                        aspectRatio: "1 / 1",
+                                    }}
                                 />
                             ) : (
                                 <CircularProgress size={28} />

@@ -44,10 +44,10 @@ const occurrence = (overrides = {}) => ({
 const scrollCalls = [];
 const originalScrollTo = Element.prototype.scrollTo;
 
-const stubCalendar = (items) => {
+const stubCalendar = (items, buyerPlan = null) => {
     pubApi.post.mockImplementation((url) => {
         if (url.endsWith("/calendar")) {
-            return Promise.resolve({ data: { items, sellerView: false } });
+            return Promise.resolve({ data: { items, sellerView: false, buyerPlan } });
         }
         if (url.endsWith("/classes")) {
             return Promise.resolve({ data: { items: [] } });
@@ -140,6 +140,42 @@ describe("YogaSection calendar viewport", () => {
         await waitFor(() => expect(screen.queryByRole("button", { name: "Book" })).toBeNull());
 
         expect(scrollCalls.length).toBe(openingCalls);
+    });
+});
+
+describe("YogaSection date package countdown", () => {
+    it("shows remaining days and the inclusive end date without relying on bookings", async () => {
+        stubCalendar([occurrence()], {
+            quotaType: "DAYS",
+            totalDays: 7,
+            usedDays: 2,
+            usedBookings: 0,
+            remainingDays: 5,
+            validUntil: "2026-12-04",
+            expired: false,
+        });
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+
+        expect(await screen.findByText(
+            "Your plan: 5/7 days left, valid until 04/12/2026."
+        )).toBeInTheDocument();
+    });
+
+    it("shows an explicit expired message after the last valid day", async () => {
+        stubCalendar([occurrence()], {
+            quotaType: "DAYS",
+            totalDays: 7,
+            usedDays: 7,
+            usedBookings: 0,
+            remainingDays: 0,
+            validUntil: "2026-12-04",
+            expired: true,
+        });
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+
+        expect(await screen.findByText(
+            "Your date package expired on 04/12/2026."
+        )).toBeInTheDocument();
     });
 });
 

@@ -11,6 +11,7 @@ import {
   SvgIcon,
   Tooltip,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -78,6 +79,11 @@ const AccountMenu = () => {
   const [openedByClick, setOpenedByClick] = useState(false);
   const [dataUrl, setDataUrl] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+
+  // Touch devices fire synthetic mouse events around a tap, so the hover
+  // dwell/close timers only race the click handler there: on a phone the menu
+  // is opened and closed by tapping alone.
+  const isTouch = useMediaQuery("(pointer: coarse)");
 
   const open = Boolean(anchorEl);
 
@@ -254,13 +260,16 @@ const AccountMenu = () => {
         // the same spot as the menu and linger after it opens.
         title={open ? "" : `${username || t("header.account")} \u2022 ${userRole || ""}`}
         disableHoverListener={open}
+        // On a phone the tap itself opens the menu, which repeats the identity;
+        // a long-press tooltip would only compete with it.
+        disableTouchListener
       >
         <IconButton
           ref={buttonRef}
           size="small"
           onClick={handleClick}
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
+          onMouseEnter={isTouch ? undefined : handleMouseEnter}
+          onMouseLeave={isTouch ? undefined : handleMouseLeave}
           sx={{ p: 0.25 }}
           aria-label={t("header.account")}
         >
@@ -319,9 +328,14 @@ const AccountMenu = () => {
           paper: {
             ref: menuPaperRef,
             // Back in for the menu itself, or the items would not be clickable.
-            onMouseEnter: cancelClose,
-            onMouseLeave: handleMouseLeave,
-            sx: { pointerEvents: "auto", minWidth: 230 },
+            onMouseEnter: isTouch ? undefined : cancelClose,
+            onMouseLeave: isTouch ? undefined : handleMouseLeave,
+            sx: {
+              pointerEvents: "auto",
+              minWidth: 230,
+              // A narrow phone must not have the menu clipped by the viewport.
+              maxWidth: "calc(100vw - 24px)",
+            },
           },
         }}
       >

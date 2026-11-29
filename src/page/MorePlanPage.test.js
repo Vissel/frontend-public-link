@@ -292,4 +292,34 @@ describe("MorePlanPage convert tab", () => {
         expect(freeCard).toBeDisabled();
         expect(pubApi.post).not.toHaveBeenCalled();
     });
+
+    /**
+     * The catalog is two price lists and the backend sells either of them here,
+     * so hiding the other group would leave a seller who now also runs booking
+     * links with no way to buy them without asking an admin.
+     */
+    it("shows both price lists as separated sections, own group first", async () => {
+        const productPlan = { planCode: "p-prod", fee: 20000, planDay: 7, envCount: 1, planGroup: "PRODUCT" };
+        const bookingPlan = { planCode: "p-book", fee: 25000, planDay: 14, envCount: 3, planGroup: "BOOKING" };
+        pubApi.get.mockImplementation((url) =>
+            Promise.resolve(url.includes("moreState")
+                ? moreState([])
+                : { data: { items: [productPlan, bookingPlan] } }));
+        pubApi.post.mockImplementation((url) =>
+            url.includes("sellerPlan/window")
+                ? Promise.resolve({ data: { startAt: "2030-01-10T09:00", endAt: "2030-01-17T09:00", planDay: 7 } })
+                : Promise.resolve({ data: {} }));
+
+        renderPage();
+
+        // The account's purpose is BOOKING, so its list leads and the product
+        // list follows as its own labelled section.
+        const ownGroup = await screen.findByText("Yoga & badminton booking");
+        const otherGroup = await screen.findByText("Normal product links");
+        expect(ownGroup.compareDocumentPosition(otherGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+        // A card in the OTHER group is buyable too: it opens the window popup.
+        fireEvent.click(screen.getByText("20,000 VND"));
+        expect(await screen.findByText(/When should the 20,000 VND plan start/)).toBeInTheDocument();
+    });
 });

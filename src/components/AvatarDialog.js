@@ -120,7 +120,7 @@ const AvatarDialog = ({ open, onClose, username, dataUrl, onChanged }) => {
           {error ? <Alert severity="error" sx={{ width: "100%" }}>{error}</Alert> : null}
         </Stack>
       </DialogContent>
-      <DialogActions sx={{ justifyContent: "space-between", px: 3, pb: 2 }}>
+      <DialogActions sx={{ justifyContent: "space-between", px: 3, pb: 2, rowGap: 1, flexWrap: "wrap" }}>
         <Stack direction="row" spacing={1}>
           <Button onClick={closeDialog} disabled={busy}>
             {t("common.cancel")}

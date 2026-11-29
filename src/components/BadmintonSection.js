@@ -467,7 +467,9 @@ const BadmintonSection = ({ token, transferInfo }) => {
                                 title={t("badminton.previousDay")}
                                 aria-label={t("badminton.previousDay")}
                                 onClick={() => setDate(addDays(date, -1))}
-                                sx={{ minWidth: 34, px: 1 }}
+                                // 34px is fine for a mouse, too small for a thumb
+                                // stepping through days one at a time.
+                                sx={{ minWidth: { xs: 44, sm: 34 }, px: 1 }}
                             >
                                 ‹
                             </Button>
@@ -478,7 +480,7 @@ const BadmintonSection = ({ token, transferInfo }) => {
                                 title={t("badminton.nextDay")}
                                 aria-label={t("badminton.nextDay")}
                                 onClick={() => setDate(addDays(date, 1))}
-                                sx={{ minWidth: 34, px: 1 }}
+                                sx={{ minWidth: { xs: 44, sm: 34 }, px: 1 }}
                             >
                                 ›
                             </Button>

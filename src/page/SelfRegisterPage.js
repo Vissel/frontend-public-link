@@ -240,6 +240,13 @@ const SelfRegisterPage = () => {
                                         required
                                         fullWidth
                                         autoComplete="username"
+                                        // iOS capitalises and autocorrects the
+                                        // first word by default, which turns a
+                                        // valid login name into an invalid one.
+                                        autoCapitalize="none"
+                                        autoCorrect="off"
+                                        spellCheck={false}
+                                        inputProps={{ enterKeyHint: "next" }}
                                         disabled={submitting}
                                     />
                                 </Grid>
@@ -265,6 +272,11 @@ const SelfRegisterPage = () => {
                                         helperText={fieldErrors.email || t("selfRegister.emailHint")}
                                         fullWidth
                                         autoComplete="email"
+                                        inputMode="email"
+                                        autoCapitalize="none"
+                                        autoCorrect="off"
+                                        spellCheck={false}
+                                        inputProps={{ enterKeyHint: "next" }}
                                         disabled={submitting}
                                     />
                                 </Grid>
@@ -279,6 +291,7 @@ const SelfRegisterPage = () => {
                                         required
                                         fullWidth
                                         autoComplete="new-password"
+                                        inputProps={{ enterKeyHint: "next" }}
                                         disabled={submitting}
                                     />
                                 </Grid>
@@ -293,6 +306,7 @@ const SelfRegisterPage = () => {
                                         required
                                         fullWidth
                                         autoComplete="new-password"
+                                        inputProps={{ enterKeyHint: "done" }}
                                         disabled={submitting}
                                     />
                                 </Grid>

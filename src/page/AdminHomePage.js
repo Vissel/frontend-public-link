@@ -422,7 +422,7 @@ const AdminHomePage = () => {
           title={t("adminHome.title")}
           description={t("adminHome.subtitle")}
           action={
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
               <Button
                 variant="outlined"
                 onClick={() => navigate("/notification")}

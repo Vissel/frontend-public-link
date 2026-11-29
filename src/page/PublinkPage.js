@@ -37,6 +37,7 @@ import YogaSection from "../components/YogaSection";
 import BadmintonSection from "../components/BadmintonSection";
 import EnvironmentTransferCard from "../components/EnvironmentTransferCard";
 import ShareLinkQrButton from "../components/ShareLinkQrButton";
+import ProductTitleEditor from "../components/ProductTitleEditor";
 import SaleWindowEditDialog from "../form/SaleWindowEditDialog";
 import useDelayedClose from "../hooks/useDelayedClose";
 import { useTranslation } from "react-i18next";
@@ -97,6 +98,8 @@ const PublinkPage = () => {
     // image - opens this single dialog.
     const [windowOpen, setWindowOpen] = useState(false);
     const [windowNotice, setWindowNotice] = useState("");
+    // Inline product-title rename (the same title-only API the lists use).
+    const [titleNotice, setTitleNotice] = useState("");
     const [linkCopied, setLinkCopied] = useState(false);
 
     const theme = useTheme();
@@ -231,6 +234,30 @@ const PublinkPage = () => {
 
     // The refreshed payload carries both the new closing time and, after an
     // extension, the re-minted token the share button then hands out.
+    const handleSaveProductTitle = async (productId, title) => {
+        // The page is opened by the seller through their own link, by an admin
+        // reviewing the environment, or by the seller while the token-claim
+        // seller check fails; each role has its own title endpoint. Ownership is
+        // enforced server-side either way.
+        const sellerCaller =
+            Boolean(saleSpace?.isSellerView) ||
+            String(userRole || "").toLowerCase() === "seller";
+        const path = sellerCaller
+            ? "/api/v1/seller/product/title"
+            : "/admin/v1/product/title";
+        const response = await pubApi.post(path, { productId, title });
+        return response.data?.productName || title;
+    };
+
+    const handleProductTitleSaved = async () => {
+        setTitleNotice(t("productTitle.saved"));
+        try {
+            await refreshSaleSpace();
+        } catch (err) {
+            console.error("Failed to refresh after product title update", err);
+        }
+    };
+
     const handleWindowSaved = async () => {
         setWindowNotice(t("saleWindow.updated"));
         try {
@@ -488,7 +515,13 @@ const PublinkPage = () => {
     }
 
     const isSeller = Boolean(saleSpace.isSellerView);
-    const isAdmin = String(userRole || "").toLowerCase() === "admin";
+    const roleLower = String(userRole || "").toLowerCase();
+    const isAdmin = roleLower === "admin";
+    // The title pencil is for the seller who owns the link and for an admin
+    // reviewing it. A signed-in seller still gets it when the token-claim
+    // owner check reports false; the title API re-checks ownership and refuses
+    // a product that belongs to another seller.
+    const canEditTitle = isSeller || isAdmin || roleLower === "seller";
     const canManageOrders = isSeller || isAdmin;
     const isEnvStateActive = saleSpace.envState === "ACTIVE";
     // A window that has not opened yet still reports ACTIVE - the row is only
@@ -643,6 +676,14 @@ const PublinkPage = () => {
                                     {windowNotice}
                                 </Alert>
                             )}
+                            {titleNotice && (
+                                <Alert
+                                    severity="success"
+                                    onClose={() => setTitleNotice("")}
+                                >
+                                    {titleNotice}
+                                </Alert>
+                            )}
                         </Stack>
                         <Box
                             sx={{
@@ -667,6 +708,20 @@ const PublinkPage = () => {
 
                 {/* Yoga booking: the single weekly calendar screen replaces the
                     product cards and the order form for this link type. */}
+                {canEditTitle && (isYoga || isBadminton) && saleSpace.listProduct?.length > 0 && (
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
+                            {t("publink.productName")}:
+                        </Typography>
+                        <ProductTitleEditor
+                            productId={saleSpace.listProduct[0].productId}
+                            productName={saleSpace.listProduct[0].productName}
+                            onSave={handleSaveProductTitle}
+                            onSaved={handleProductTitleSaved}
+                            titleSx={{ fontWeight: 700 }}
+                        />
+                    </Stack>
+                )}
                 {isYoga && <YogaSection token={token} />}
                 {isBadminton && (
                     <BadmintonSection token={token} transferInfo={saleSpace.transferInfo} />
@@ -725,9 +780,22 @@ const PublinkPage = () => {
                                                     />
                                                 </Stack>
                                             )}
-                                            <Typography variant="subtitle1" fontWeight="bold">
-                                                {product.productName || `${t("publink.products")} ${idx + 1}`}
-                                            </Typography>
+                                            {canEditTitle ? (
+                                                <ProductTitleEditor
+                                                    productId={product.productId}
+                                                    productName={
+                                                        product.productName || `${t("publink.products")} ${idx + 1}`
+                                                    }
+                                                    onSave={handleSaveProductTitle}
+                                                    onSaved={handleProductTitleSaved}
+                                                    titleSx={{ fontWeight: 700 }}
+                                                    titleVariant="subtitle1"
+                                                />
+                                            ) : (
+                                                <Typography variant="subtitle1" fontWeight="bold">
+                                                    {product.productName || `${t("publink.products")} ${idx + 1}`}
+                                                </Typography>
+                                            )}
                                             <Stack spacing={0.5} sx={{ mt: 1 }}>
                                                 {product.price != null && (
                                                     <Typography variant="body2" color="text.secondary">
@@ -764,23 +832,6 @@ const PublinkPage = () => {
                                 </Grid>
                             ))}
                         </Grid>
-                    </SectionBlock>
-                )}
-
-                {/* Product discussion: one comment thread on the primary product.
-                    Reads are public (anonymous buyers see it), posting/editing
-                    requires a signed-in account. targetType/product id are generic
-                    so the same component drops onto post/guideline pages later. */}
-                {!isYoga && !isBadminton && saleSpace.listProduct && saleSpace.listProduct.length > 0 && (
-                    <SectionBlock
-                        title={t("comment.title")}
-                        description={t("comment.sectionDesc")}
-                    >
-                        <CommentSection
-                            targetType="PRODUCT"
-                            targetId={String(saleSpace.listProduct[0].productId)}
-                            showTitle={false}
-                        />
                     </SectionBlock>
                 )}
 
@@ -984,6 +1035,25 @@ const PublinkPage = () => {
                     </Box>
                 </SectionBlock>
                 }
+
+                {/* Discussion: one comment thread on the primary product, shown
+                    at the end of the page for every product type (standard order,
+                    yoga booking, badminton court). Reads are public (anonymous
+                    buyers see it); posting/editing needs a signed-in account.
+                    targetType/product id are generic, so the same component drops
+                    onto post/guideline pages later with no change here. */}
+                {saleSpace.listProduct && saleSpace.listProduct.length > 0 && (
+                    <SectionBlock
+                        title={t("comment.title")}
+                        description={t("comment.sectionDesc")}
+                    >
+                        <CommentSection
+                            targetType="PRODUCT"
+                            targetId={String(saleSpace.listProduct[0].productId)}
+                            showTitle={false}
+                        />
+                    </SectionBlock>
+                )}
             </Stack>
 
             {/* Product Edit Dialog */}

@@ -30,6 +30,7 @@ import CreateUserDialog from "../form/CreateUserDialog";
 import PaymentLinkResultDialog from "../form/PaymentLinkResultDialog";
 import { CountdownBadge } from "../components/CountdownTimer";
 import ShareLinkQrButton from "../components/ShareLinkQrButton";
+import ProductTitleEditor from "../components/ProductTitleEditor";
 import { useTranslation } from "react-i18next";
 
 const DEFAULT_ENTRY_ROWS = 10;
@@ -381,6 +382,18 @@ const AdminHomePage = () => {
     }
   };
 
+  const handleSaveProductTitle = async (productId, title) => {
+    const response = await api.post(`${contextPath}/admin/v1/product/title`, { productId, title });
+    return response.data?.productName || title;
+  };
+
+  const applySavedProductTitle = (productId, productName) => {
+    setEntries((current) => current.map((entry) => (
+      String(entry.productId) === String(productId) ? { ...entry, productName } : entry
+    )));
+    setSuccessMessage(t("productTitle.saved"));
+  };
+
   const handleEntrySearchKeyDown = (event) => {
     if (event.key === "Enter") {
       setEntryAppliedSearchText(entrySearchText);
@@ -579,7 +592,14 @@ const AdminHomePage = () => {
                         )}
                       </TableCell>
                       <TableCell>{entry.sellerName}</TableCell>
-                      <TableCell>{entry.productName}</TableCell>
+                      <TableCell onClick={(event) => event.stopPropagation()}>
+                        <ProductTitleEditor
+                          productId={entry.productId}
+                          productName={entry.productName}
+                          onSave={handleSaveProductTitle}
+                          onSaved={(productName) => applySavedProductTitle(entry.productId, productName)}
+                        />
+                      </TableCell>
                       <TableCell>
                         {entry.totalPrice != null
                           ? `${Number(entry.totalPrice).toLocaleString()}`

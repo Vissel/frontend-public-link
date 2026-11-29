@@ -17,7 +17,7 @@ import { useAuth } from "../AuthContext";
 import ProductForm from "./ProductForm";
 import SaleWindowFields from "./SaleWindowFields";
 import { useTranslation } from "react-i18next";
-import { groupColor, normalizeGroup } from "../util/planGroup";
+import { groupColor, groupOfProductType, normalizeGroup } from "../util/planGroup";
 import {
   clampedDurationHours,
   effectiveLinkExpiry,
@@ -56,11 +56,19 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
   const [submitting, setSubmitting] = useState(false);
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [planGate, setPlanGate] = useState(null);
+  // Per product type verdict of the plan gate, asked once when the wizard
+  // leaves step 1: step 2 disables the types no running plan can pay for
+  // instead of letting the seller fill a calendar the server will refuse.
+  const [typeGates, setTypeGates] = useState(null);
   // The sale window the seller picks; defaults to now .. plan end when the
   // quota gate passes. Both are datetime-local strings in browser time.
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
   const productDataRef = useRef({});
+  // The type the product form last reported, so a notice about the type just
+  // left is cleared exactly when the seller switches type - not on every
+  // keystroke in the product fields.
+  const lastProductTypeRef = useRef("STANDARD");
 
   const selectedPlan = useMemo(
     () => plans.find((plan) => plan.planUserCode === selectedPlanCode) || null,
@@ -74,10 +82,12 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
     setError("");
     setPlanNotice("");
     setPlanGate(null);
+    setTypeGates(null);
     setWindowStart("");
     setWindowEnd("");
     setSubmitting(false);
     productDataRef.current = {};
+    lastProductTypeRef.current = "STANDARD";
   }, []);
 
   useEffect(() => {
@@ -110,9 +120,59 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
 
   const handleProductDataChange = (data) => {
     productDataRef.current = data;
-    // Choosing a product type can clear a group notice left over from an
-    // earlier attempt, so the seller is not told to fix something already fixed.
-    setPlanNotice("");
+    const nextType = data.productType || "STANDARD";
+    if (nextType !== lastProductTypeRef.current) {
+      lastProductTypeRef.current = nextType;
+      // A notice about the type just left must not follow the seller into the
+      // type they just picked.
+      setPlanNotice("");
+      setError("");
+    }
+  };
+
+  /**
+   * The server explains a block in English only; the reasons this dialog
+   * knows get their localized text, everything else keeps the server wording.
+   */
+  const gateMessage = (gate, productType) => {
+    if (!gate || gate.allowed !== false) {
+      return "";
+    }
+    if (gate.reason === "WRONG_GROUP") {
+      return t("sellerGenerate.wrongGroup", {
+        group: t(`plans.group.${groupOfProductType(productType)}.label`),
+      });
+    }
+    if (gate.reason === "QUOTA_EXHAUSTED") {
+      return t("sellerGenerate.quotaExhausted");
+    }
+    return gate.message || t("sellerGenerate.quotaExhausted");
+  };
+
+  /**
+   * One gate question per group (STANDARD stands for PRODUCT, either booking
+   * type for BOOKING). A failed probe leaves every type selectable: the
+   * submit-time check and the server still gate the creation itself.
+   */
+  const probeTypeGates = async () => {
+    try {
+      const [standardRes, bookingRes] = await Promise.all([
+        pubApi.post("/api/v1/sellerPlan/check", null, { params: { productType: "STANDARD" } }),
+        pubApi.post("/api/v1/sellerPlan/check", null, { params: { productType: "YOGA_BOOKING" } }),
+      ]);
+      const entry = (res, type) => {
+        const gate = res?.data || {};
+        return { allowed: gate.allowed !== false, message: gateMessage(gate, type) };
+      };
+      return {
+        STANDARD: entry(standardRes, "STANDARD"),
+        YOGA_BOOKING: entry(bookingRes, "YOGA_BOOKING"),
+        BADMINTON_COURT: entry(bookingRes, "BADMINTON_COURT"),
+      };
+    } catch (err) {
+      console.error("Failed to probe the plan gate per product type", err);
+      return null;
+    }
   };
 
   const handleNext = async () => {
@@ -141,6 +201,10 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
         return;
       }
       setPlanGate(data);
+      // The product type is chosen on the next screen, so ask the gate once
+      // per group now: a type no running plan can pay for arrives there
+      // already disabled, with the reason written under the toggle.
+      setTypeGates(await probeTypeGates());
       // Default window: open now, close when the paid plan ends — the same
       // instant the link used to expire at before the pickers existed.
       const planEndedDate = data.endedDate || selectedPlan?.endedDate;
@@ -169,13 +233,9 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
     try {
       const gate = await pubApi.post("/api/v1/sellerPlan/check", null, { params: { productType } });
       if (gate.data && gate.data.allowed === false) {
-        setPlanNotice(
-          gate.data.reason === "WRONG_GROUP"
-            // The group this product type needs, which is the one the seller has
-            // to buy. STANDARD maps to PRODUCT, a booking type to BOOKING.
-            ? t("sellerGenerate.wrongGroup", { group: t(`plans.group.${normalizeGroup(productType)}.label`) })
-            : gate.data.message || t("sellerGenerate.quotaExhausted")
-        );
+        // Shown as an error on THIS step: a refusal the seller cannot see is
+        // worse than a refusal, because nothing tells them what to fix.
+        setError(gateMessage(gate.data, productType));
         return;
       }
     } catch (err) {
@@ -383,7 +443,7 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
                 planEndedDate={planGate?.endedDate || selectedPlan?.endedDate}
                 disabled={submitting}
               />
-              <ProductForm onDataChange={handleProductDataChange} />
+              <ProductForm onDataChange={handleProductDataChange} eligibility={typeGates} />
             </>
           )}
         </Stack>

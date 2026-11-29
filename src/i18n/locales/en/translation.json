@@ -37,6 +37,7 @@
         "register": "Register",
         "setup": "Setup",
         "morePlan": "More plan",
+        "news": "News",
         "chat": "Chat",
         "account": "Account",
         "changeAvatar": "Change avatar"
@@ -954,6 +955,17 @@
         "pastStart": "The start cannot be earlier than now. Please pick a later date.",
         "loadError": "Unable to calculate the plan window. Please try again."
     },
+    "productTitle": {
+            "edit": "Edit product title",
+            "dialogTitle": "Change product title",
+            "label": "Product title",
+            "saved": "Product title updated.",
+            "errors": {
+                "required": "Product title is required.",
+                "tooLong": "Product title must be at most 250 characters.",
+                "saveFailed": "Failed to update the product title."
+            }
+        },
     "saleWindow": {
         "title": "Sale window",
         "start": "Starts at",
@@ -1574,6 +1586,58 @@
             "filetype": "That file type is not allowed (images or standard documents only).",
             "submit": "Could not save your comment. Please try again.",
             "forbidden": "Please sign in to post, edit or delete comments."
+        }
+    },
+    "news": {
+        "title": "News",
+        "subtitle": "Guides, announcements and community discussion",
+        "tabNew": "New",
+        "tabTop": "Top",
+        "guidelines": "Guidelines",
+        "pinned": "Pinned",
+        "empty": "No posts yet. Be the first to share something.",
+        "loading": "Loading…",
+        "loadMore": "Load more",
+        "deleted": "This post was deleted.",
+        "edited": "edited",
+        "loginToPost": "Sign in to post, vote and comment.",
+        "create": "Create post",
+        "share": "Share",
+        "copied": "Link copied",
+        "comments_one": "{{count}} comment",
+        "comments_other": "{{count}} comments",
+        "voteUp": "Upvote",
+        "voteDown": "Downvote",
+        "viewImage": "Enlarge image {{index}}",
+        "close": "Close",
+        "prevImage": "Previous image",
+        "nextImage": "Next image",
+        "edit": "Edit",
+        "delete": "Delete",
+        "deleteConfirm": "Delete this post? Its comments stay attached to the placeholder.",
+        "actions": "Actions",
+        "backToFeed": "Back to news",
+        "composer": {
+            "title": "Create post",
+            "editTitle": "Edit post",
+            "postTitle": "Title",
+            "body": "Body",
+            "addImages": "Add images",
+            "imageHint": "Up to {{max}} images: PNG, JPEG, WebP or GIF.",
+            "removeImage": "Remove image",
+            "guidelineSwitch": "Publish as a guideline (pinned, admin only)",
+            "submit": "Post",
+            "submitEdit": "Save",
+            "saved": "Saved."
+        },
+        "errors": {
+            "load": "Could not load the news feed. Please try again.",
+            "notFound": "Post not found.",
+            "submit": "Could not save the post. Please try again.",
+            "tooLarge": "One of the images is larger than the 8 MB limit.",
+            "filetype": "Only PNG, JPEG, WebP and GIF images are allowed.",
+            "forbidden": "Please sign in to do that.",
+            "title": "A title is required."
         }
     }
 }

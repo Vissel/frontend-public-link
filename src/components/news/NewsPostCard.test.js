@@ -1,0 +1,134 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ThemeProvider } from "@mui/material";
+import "../../i18n";
+import i18n from "../../i18n";
+import theme from "../../theme";
+import NewsPostCard from "./NewsPostCard";
+
+jest.mock("../../api/newsApi", () => ({
+    votePost: jest.fn(() => Promise.resolve({ data: { score: 1, myVote: 1 } })),
+    sharePost: jest.fn(() => Promise.resolve({ data: { shareCount: 4 } })),
+    newsFileUrl: (relative) => `http://gateway.test${relative}`,
+    postShareUrl: (uuid) => `http://app.test/news/${uuid}`,
+}));
+
+const mockNavigate = jest.fn();
+// Replaced wholesale rather than spread over requireActual: the card only
+// needs useNavigate, and loading the real package drags in the
+// react-router/dom subpath export, which Jest's resolver cannot reach in
+// react-router-dom 7 (same arrangement as MorePlanPage.test).
+jest.mock("react-router-dom", () => ({
+    useNavigate: () => mockNavigate,
+}));
+
+jest.mock("../../AuthContext", () => ({
+    useAuth: () => ({ isAuthenticated: true, username: "writerA", userRole: "seller", auth: {} }),
+}));
+
+// The real CommentAvatar reaches the comment service through axios, which
+// Jest cannot transform (ESM); the card renders the name itself, so the
+// stub only stands in for the picture.
+jest.mock("../comment/CommentAvatar", () => {
+    const React = require("react");
+    return () => React.createElement("span", { "data-testid": "avatar" });
+});
+
+const { votePost } = jest.requireMock("../../api/newsApi");
+
+const buildPost = (overrides = {}) => ({
+    uuid: "aaaa-1111",
+    type: "NEWS",
+    title: "Accidentally overheard a great release",
+    body: "As I was opening the app yesterday…",
+    authorUsername: "writerA",
+    authorDisplayName: "Alice Writer",
+    upCount: 0,
+    downCount: 0,
+    score: 0,
+    shareCount: 3,
+    commentCount: 3,
+    myVote: null,
+    deleted: false,
+    createdAt: "2026-11-27T09:00:00Z",
+    editedAt: null,
+    images: [],
+    ...overrides,
+});
+
+const renderCard = (post) =>
+    render(
+        <ThemeProvider theme={theme}>
+            <NewsPostCard post={post} variant="feed" />
+        </ThemeProvider>
+    );
+
+// React 19 reports an error thrown inside an event handler as a window error
+// event instead of rethrowing, so clicks have to be observed through it.
+const clickAndCollectErrors = (element) => {
+    const errors = [];
+    const onError = (event) => errors.push(event.error || event.message);
+    window.addEventListener("error", onError);
+    try {
+        fireEvent.click(element);
+    } finally {
+        window.removeEventListener("error", onError);
+    }
+    return errors;
+};
+
+beforeAll(async () => {
+    await i18n.changeLanguage("en");
+});
+
+beforeEach(() => {
+    votePost.mockClear();
+    mockNavigate.mockClear();
+});
+
+describe("NewsPostCard", () => {
+    it("renders author, title and the live comment count", () => {
+        renderCard(buildPost());
+
+        expect(screen.getByText("Accidentally overheard a great release")).toBeInTheDocument();
+        expect(screen.getByText("Alice Writer")).toBeInTheDocument();
+        expect(screen.getByText("3 comments")).toBeInTheDocument();
+    });
+
+    it("upvote updates the score optimistically without a handler crash", async () => {
+        renderCard(buildPost());
+
+        const up = screen.getByLabelText("Upvote");
+        expect(clickAndCollectErrors(up)).toEqual([]);
+        expect(screen.getByText("1")).toBeInTheDocument();
+
+        await waitFor(() => expect(votePost).toHaveBeenCalledWith("aaaa-1111", 1));
+    });
+
+    it("a vote click does not navigate the card", () => {
+        renderCard(buildPost());
+
+        clickAndCollectErrors(screen.getByLabelText("Upvote"));
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("guideline cards carry no vote bar and show the pinned chip", () => {
+        renderCard(buildPost({ type: "GUIDELINE", title: "House rules" }));
+
+        expect(screen.queryByLabelText("Upvote")).toBeNull();
+        expect(screen.getByText("Pinned")).toBeInTheDocument();
+    });
+
+    it("clicking the card opens the detail page", () => {
+        renderCard(buildPost());
+
+        fireEvent.click(screen.getByText("Accidentally overheard a great release"));
+        expect(mockNavigate).toHaveBeenCalledWith("/news/aaaa-1111");
+    });
+
+    it("deleted posts render the placeholder instead of the content", () => {
+        renderCard(buildPost({ deleted: true }));
+
+        expect(screen.getByText("This post was deleted.")).toBeInTheDocument();
+        expect(screen.queryByLabelText("Upvote")).toBeNull();
+    });
+});

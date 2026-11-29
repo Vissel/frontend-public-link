@@ -31,6 +31,18 @@ export const normalizeGroup = (group) =>
 
 export const groupColor = (group) => PLAN_GROUPS[normalizeGroup(group)].color;
 
+/**
+ * The group a product type has to be paid for by, mirroring the backend
+ * PlanGroup.fromProductType: the two booking types need a booking plan,
+ * everything else - including an absent product - is a product link.
+ */
+export const groupOfProductType = (productType) => {
+    const type = String(productType || "").trim().toUpperCase();
+    return PLAN_GROUPS[PLAN_GROUP_BOOKING].productTypes.includes(type)
+        ? PLAN_GROUP_BOOKING
+        : PLAN_GROUP_PRODUCT;
+};
+
 /** i18n key prefix shared by a group's label and hint. */
 export const groupKey = (group) => `plans.group.${normalizeGroup(group)}`;
 

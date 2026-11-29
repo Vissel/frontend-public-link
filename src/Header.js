@@ -77,6 +77,13 @@ function Header() {
   if (isAuthenticated && isAdmin) {
     navItems.push({ to: "/setup", label: t("header.setup"), variant: "text" });
   }
+  // The community news feed is public: signed-in or not, everyone reads,
+  // votes need an account, posting needs one too (enforced at the gateway).
+  navItems.push({
+    to: "/news",
+    label: t("header.news"),
+    variant: location.pathname.startsWith("/news") ? "contained" : "text",
+  });
   if (!isAuthenticated) {
     navItems.push({
       to: registerTarget,

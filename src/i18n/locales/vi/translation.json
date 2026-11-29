@@ -37,6 +37,7 @@
         "register": "Đăng ký",
         "setup": "Cài đặt",
         "morePlan": "Gói bán hàng",
+        "news": "Tin tức",
         "chat": "Chat",
         "account": "Tài khoản",
         "changeAvatar": "Đổi ảnh đại diện"
@@ -954,6 +955,17 @@
         "pastStart": "Ngày bắt đầu không được sớm hơn hiện tại. Vui lòng chọn ngày muộn hơn.",
         "loadError": "Không thể tính thời hạn của gói. Vui lòng thử lại."
     },
+    "productTitle": {
+            "edit": "Sửa tên sản phẩm",
+            "dialogTitle": "Đổi tên sản phẩm",
+            "label": "Tên sản phẩm",
+            "saved": "Đã cập nhật tên sản phẩm.",
+            "errors": {
+                "required": "Tên sản phẩm là bắt buộc.",
+                "tooLong": "Tên sản phẩm tối đa 250 ký tự.",
+                "saveFailed": "Không cập nhật được tên sản phẩm."
+            }
+        },
     "saleWindow": {
         "title": "Thời gian bán",
         "start": "Bắt đầu lúc",
@@ -1574,6 +1586,58 @@
             "filetype": "Loại tệp không được phép (chỉ ảnh hoặc tài liệu thông dụng).",
             "submit": "Không lưu được bình luận. Vui lòng thử lại.",
             "forbidden": "Vui lòng đăng nhập để đăng, sửa hoặc xóa bình luận."
+        }
+    },
+    "news": {
+        "title": "Tin tức",
+        "subtitle": "Hướng dẫn, thông báo và thảo luận cộng đồng",
+        "tabNew": "Mới nhất",
+        "tabTop": "Hot nhất",
+        "guidelines": "Nội quy",
+        "pinned": "Ghim",
+        "empty": "Chưa có bài viết. Hãy là người đầu tiên chia sẻ.",
+        "loading": "Đang tải…",
+        "loadMore": "Xem thêm",
+        "deleted": "Bài viết đã bị xóa.",
+        "edited": "đã sửa",
+        "loginToPost": "Đăng nhập để đăng bài, bình chọn và bình luận.",
+        "create": "Đăng bài",
+        "share": "Chia sẻ",
+        "copied": "Đã sao chép liên kết",
+        "comments_one": "{{count}} bình luận",
+        "comments_other": "{{count}} bình luận",
+        "voteUp": "Thích",
+        "voteDown": "Không thích",
+        "viewImage": "Phóng to ảnh {{index}}",
+        "close": "Đóng",
+        "prevImage": "Ảnh trước",
+        "nextImage": "Ảnh tiếp theo",
+        "edit": "Sửa bài",
+        "delete": "Xóa bài",
+        "deleteConfirm": "Xóa bài viết này? Bình luận vẫn được giữ lại.",
+        "actions": "Tùy chọn",
+        "backToFeed": "Về trang tin",
+        "composer": {
+            "title": "Đăng bài",
+            "editTitle": "Sửa bài",
+            "postTitle": "Tiêu đề",
+            "body": "Nội dung",
+            "addImages": "Thêm ảnh",
+            "imageHint": "Tối đa {{max}} ảnh: PNG, JPEG, WebP hoặc GIF.",
+            "removeImage": "Xóa ảnh",
+            "guidelineSwitch": "Đăng dưới dạng nội quy (ghim, chỉ quản trị)",
+            "submit": "Đăng",
+            "submitEdit": "Lưu",
+            "saved": "Đã lưu."
+        },
+        "errors": {
+            "load": "Không tải được bảng tin. Vui lòng thử lại.",
+            "notFound": "Không tìm thấy bài viết.",
+            "submit": "Không đăng được bài. Vui lòng thử lại.",
+            "tooLarge": "Một ảnh vượt quá giới hạn 8 MB.",
+            "filetype": "Chỉ chấp nhận ảnh PNG, JPEG, WebP và GIF.",
+            "forbidden": "Vui lòng đăng nhập để thực hiện thao tác này.",
+            "title": "Vui lòng nhập tiêu đề."
         }
     }
 }

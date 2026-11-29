@@ -107,8 +107,8 @@ const CommentComposer = ({
     <Stack spacing={1}>
       <TextField
         multiline
-        minRows={isReply ? 2 : 3}
-        maxRows={8}
+        minRows={isReply ? 1 : 2}
+        maxRows={4}
         value={content}
         disabled={disabled || working}
         onChange={(e) => setContent(e.target.value)}

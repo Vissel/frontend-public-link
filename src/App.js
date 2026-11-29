@@ -16,6 +16,8 @@ import SetupPage from "./page/SetupPage";
 import SelfAccountPage from "./page/SelfAccountPage";
 import PaymentPage from "./page/PaymentPage";
 import BuyerSetupPage from "./page/BuyerSetupPage";
+import NewsPage from "./page/NewsPage";
+import NewsPostPage from "./page/NewsPostPage";
 
 import { AuthProvider } from "./AuthContext";
 import ProtectedRoute from "./ProtectedRoute";
@@ -143,6 +145,16 @@ function App() {
             }
           />
 
+
+          <Route
+            path="/news/:postUuid"
+            element={
+              <Layout>
+                <NewsPostPage />
+              </Layout>
+            }
+          />
+
           <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
             <Route
               path="/adminHome"
@@ -223,6 +235,18 @@ function App() {
               element={
                 <Layout>
                   <MorePlanPage />
+                </Layout>
+              }
+            />
+            {/* Public community news feed and one post with its discussion.
+              Reads are permit-all at the gateway, so both stay outside the
+              ProtectedRoute tree and the share link works for anonymous
+              visitors. */}
+            <Route
+              path="/news"
+              element={
+                <Layout>
+                  <NewsPage />
                 </Layout>
               }
             />

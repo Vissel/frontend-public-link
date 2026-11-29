@@ -25,6 +25,7 @@ import SaleWindowEditDialog from "../form/SaleWindowEditDialog";
 import SectionBlock from "../components/SectionBlock";
 import CardWrapper from "../components/CardWrapper";
 import ShareLinkQrButton from "../components/ShareLinkQrButton";
+import ProductTitleEditor from "../components/ProductTitleEditor";
 import { useTranslation } from "react-i18next";
 import { getExportLocale } from "../i18n/exportLocale";
 import { formatVND } from "../util/clipboard";
@@ -112,6 +113,18 @@ const SellerHome = () => {
     return /^https?:\/\//i.test(link)
       ? link
       : `${frontendOrigin}${link}`;
+  };
+
+  const handleSaveProductTitle = async (productId, title) => {
+    const response = await pubApi.post("/api/v1/seller/product/title", { productId, title });
+    return response.data?.productName || title;
+  };
+
+  const applySavedProductTitle = (productId, productName) => {
+    setSaleEnvs((current) => current.map((env) => (
+      String(env.productId) === String(productId) ? { ...env, productName } : env
+    )));
+    setSuccessMessage(t("productTitle.saved"));
   };
 
   const handleExport = async (requestUUID) => {
@@ -507,7 +520,14 @@ const SellerHome = () => {
                               </Button>
                             ) : "\u2014"}
                           </TableCell>
-                          <TableCell>{env.productName || "\u2014"}</TableCell>
+                          <TableCell onClick={(event) => event.stopPropagation()}>
+                            <ProductTitleEditor
+                              productId={env.productId}
+                              productName={env.productName}
+                              onSave={handleSaveProductTitle}
+                              onSaved={(productName) => applySavedProductTitle(env.productId, productName)}
+                            />
+                          </TableCell>
                           <TableCell
                             sx={{
                               maxWidth: 200,

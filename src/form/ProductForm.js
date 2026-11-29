@@ -11,12 +11,31 @@ import {
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import CardWrapper from "../components/CardWrapper";
+import {
+    groupColor,
+    groupOfProductType,
+} from "../util/planGroup";
 
 const MAX_IMAGES = 6;
 const MAX_FILE_SIZE_BYTES = 1 * 1024 * 1024; // 1 MB (base64 encoding adds ~33% overhead, keep images small)
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-const ProductForm = ({ initialData = {}, onDataChange }) => {
+/** Fixed order of the link types, shared by the toggle and the fallback pick. */
+const TYPE_ORDER = ["STANDARD", "YOGA_BOOKING", "BADMINTON_COURT"];
+const TYPE_LABEL_KEY = {
+    STANDARD: "productForm.typeStandard",
+    YOGA_BOOKING: "productForm.typeYoga",
+    BADMINTON_COURT: "productForm.typeBadminton",
+};
+/** A plan only pays for links of its own group, so a type belongs to one. */
+const groupOfType = (type) => groupOfProductType(type);
+
+/**
+ * `eligibility` is an optional map of productType -> { allowed, message } from
+ * the plan gate. Without it every type stays selectable, which is what callers
+ * that never ask the gate (the admin wizard) need.
+ */
+const ProductForm = ({ initialData = {}, onDataChange, eligibility = null }) => {
     const { t } = useTranslation();
     const [form, setForm] = useState({
         productName: initialData.productName || "",
@@ -62,6 +81,35 @@ const ProductForm = ({ initialData = {}, onDataChange }) => {
     const handleFieldChange = (name, value) => {
         setForm((prev) => ({ ...prev, [name]: value }));
     };
+
+    /** Unknown or absent gate answers read as selectable. */
+    const typeGate = (type) => eligibility?.[type] || { allowed: true, message: "" };
+
+    // A disabled toggle must never hold the selection: if the type the form
+    // opened with is one the seller's plan cannot pay for, move to the first
+    // type it can pay for instead of submitting something already refused.
+    useEffect(() => {
+        if (!eligibility || typeGate(form.productType).allowed) {
+            return;
+        }
+        const fallback = TYPE_ORDER.find((type) => typeGate(type).allowed);
+        if (fallback) {
+            handleFieldChange("productType", fallback);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [eligibility, form.productType]);
+
+    // One line per distinct reason, so two blocked booking types do not repeat
+    // the same sentence twice under the toggle.
+    const blockedNotes = [];
+    if (eligibility) {
+        TYPE_ORDER.forEach((type) => {
+            const gate = typeGate(type);
+            if (!gate.allowed && gate.message && !blockedNotes.includes(gate.message)) {
+                blockedNotes.push(gate.message);
+            }
+        });
+    }
 
     const handlePriceFocus = () => {
         setPriceDisplay(String(form.price || ""));
@@ -128,9 +176,19 @@ const ProductForm = ({ initialData = {}, onDataChange }) => {
                         if (next) handleFieldChange("productType", next);
                     }}
                 >
-                    <ToggleButton value="STANDARD">{t("productForm.typeStandard")}</ToggleButton>
-                    <ToggleButton value="YOGA_BOOKING">{t("productForm.typeYoga")}</ToggleButton>
-                    <ToggleButton value="BADMINTON_COURT">{t("productForm.typeBadminton")}</ToggleButton>
+                    {TYPE_ORDER.map((type) => (
+                        // Coloured by the group that pays for it and disabled
+                        // when no running plan of that group can: the toggle
+                        // itself then carries the answer the gate gave.
+                        <ToggleButton
+                            key={type}
+                            value={type}
+                            color={groupColor(groupOfType(type))}
+                            disabled={!typeGate(type).allowed}
+                        >
+                            {t(TYPE_LABEL_KEY[type])}
+                        </ToggleButton>
+                    ))}
                 </ToggleButtonGroup>
                 <Typography variant="caption" color="text.secondary">
                     {isBadminton
@@ -139,6 +197,11 @@ const ProductForm = ({ initialData = {}, onDataChange }) => {
                             ? t("productForm.typeYogaHint")
                             : t("productForm.typeStandardHint")}
                 </Typography>
+                {blockedNotes.map((note) => (
+                    <Typography key={note} variant="caption" color="error.main">
+                        {note}
+                    </Typography>
+                ))}
             </Stack>
 
             <TextField

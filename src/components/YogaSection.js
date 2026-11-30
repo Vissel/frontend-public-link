@@ -55,7 +55,7 @@ const SPOTLIGHT_MS = 1800;
  * date from/to filter. Sellers edit classes inline; buyers (anonymous or
  * plan-holders) book slots. All data comes from the publish/yoga endpoints.
  */
-const YogaSection = ({ token }) => {
+const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart, adminMode }) => {
     const { t } = useTranslation();
     const { isAuthenticated } = useAuth();
 
@@ -98,10 +98,23 @@ const YogaSection = ({ token }) => {
     const [range, setRange] = useState({ from: addDays(todayIso(), -3), to: addDays(todayIso(), 3) });
     const [rangeItems, setRangeItems] = useState([]);
 
-    const sellerView = Boolean(data?.sellerView);
+    // The admin console opens this section for any environment: the management
+    // half then talks to the admin mirror of the seller endpoints and the
+    // seller affordances are forced on, because the calendar's own sellerView
+    // flag compares the link owner with the signed-in caller.
+    const sellerBase = adminMode ? "/admin/v1/yoga" : SELLER;
+    const sellerView = adminMode || Boolean(data?.sellerView);
     // The 7 visible columns are centred on the anchor day (today by default),
     // so the window starts 3 days before it.
     const windowStart = addDays(anchor, -3);
+    // The server clips occurrences at the environment's sale window, so a week
+    // that starts after the sale end can only be empty. Knowing that here stops
+    // the navigation from walking into those dead weeks.
+    const saleEndIso = (saleEndedAt || "").slice(0, 10);
+    const hasSaleEnd = /^\d{4}-\d{2}-\d{2}$/.test(saleEndIso);
+    const nextWindowStart = addDays(windowStart, 7);
+    const noFutureWeeks = hasSaleEnd && nextWindowStart > saleEndIso;
+    const windowAfterSale = hasSaleEnd && windowStart > saleEndIso;
 
     const loadCalendar = useCallback(async () => {
         if (!token) return;
@@ -138,6 +151,17 @@ const YogaSection = ({ token }) => {
         }
     };
 
+    // The filter ships prefilled with the visible week, so the list below the
+    // calendar is populated on first render instead of waiting for a manual
+    // Filter click; later refreshes go through the explicit action.
+    const rangeAutoLoaded = useRef(false);
+    useEffect(() => {
+        if (!token || !range.from || !range.to || rangeAutoLoaded.current) return;
+        rangeAutoLoaded.current = true;
+        loadRange();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [token, range.from, range.to]);
+
     // grid cells: occurrences grouped by (dayOfWeek, hour)
     const cellMap = useMemo(() => {
         const map = {};
@@ -171,6 +195,41 @@ const YogaSection = ({ token }) => {
         () => weekOccurrences.filter((occ) => !occ.past && occ.remaining > 0).length,
         [weekOccurrences]
     );
+
+    // The week-level carry-over is an extension of the sale end: classes are
+    // weekly templates, so next week already has them once the window covers it.
+    // The action stays available after a copy as well - repeating it carries
+    // the week now in focus one more week forward - and whether anything still
+    // needs extending is decided by the confirmation step, not by hiding here.
+    const canCopyWeekToNextWeek =
+        sellerView &&
+        weekOccurrences.length > 0 &&
+        typeof onCopyWeekToNextWeek === "function";
+
+    const openCopyWeekToNextWeek = () => {
+        const targetStart = nextWindowStart;
+        const targetEnd = addDays(targetStart, 6);
+        // Only propose a new end while the target week is outside the sale;
+        // once it is covered the dialog keeps the current end, so confirming
+        // can never shorten the sale by accident.
+        const needsExtend = !hasSaleEnd || targetEnd > saleEndIso;
+        onCopyWeekToNextWeek({
+            endAt: needsExtend ? `${targetEnd}T23:59` : "",
+            sourceStart: windowStart,
+            sourceEnd: addDays(windowStart, 6),
+            targetStart,
+            targetEnd,
+            classCount: weekOccurrences.length,
+        });
+    };
+
+    // After that extension is saved, show the week it made bookable. The value
+    // is an absolute window start, so a repeated effect run is harmless.
+    useEffect(() => {
+        if (focusWeekStart) {
+            setAnchor(addDays(focusWeekStart, 3));
+        }
+    }, [focusWeekStart]);
 
     // How many classes sit on each hour of the week, for the time-gutter markers.
     const hourCounts = useMemo(() => {
@@ -245,7 +304,7 @@ const YogaSection = ({ token }) => {
         setSavingClass(true);
         setError("");
         try {
-            await pubApi.post(`${SELLER}/class/upsert`, {
+            await pubApi.post(`${sellerBase}/class/upsert`, {
                 token,
                 classCode: editorDraft.classCode || undefined,
                 dayOfWeek: Number(editorDraft.dayOfWeek),
@@ -269,7 +328,7 @@ const YogaSection = ({ token }) => {
 
     const handleDeleteClass = async (classCode) => {
         try {
-            await pubApi.post(`${SELLER}/class/delete`, null, {
+            await pubApi.post(`${sellerBase}/class/delete`, null, {
                 params: { token, classCode },
             });
             setNotice(t("yoga.success.classDeleted"));
@@ -325,7 +384,7 @@ const YogaSection = ({ token }) => {
         setCopySubmitting(true);
         setError("");
         try {
-            const res = await pubApi.post(`${SELLER}/class/copy`, {
+            const res = await pubApi.post(`${sellerBase}/class/copy`, {
                 token,
                 classCode: copySource.classCode,
                 title: copyInfo.title.trim(),
@@ -365,7 +424,7 @@ const YogaSection = ({ token }) => {
         setError("");
         if (sellerView) {
             try {
-                const res = await pubApi.get(`${SELLER}/plan/list`, { params: { token } });
+                const res = await pubApi.get(`${sellerBase}/plan/list`, { params: { token } });
                 setPlans(res.data || []);
             } catch (err) {
                 console.error("Plan list failed", err);
@@ -452,7 +511,7 @@ const YogaSection = ({ token }) => {
     const handleToggleBooking = async (booking, field) => {
         setAttendeeBusy(`${booking.bookingCode}-${field}`);
         try {
-            await pubApi.post(`${SELLER}/booking/toggle`, {
+            await pubApi.post(`${sellerBase}/booking/toggle`, {
                 token,
                 bookingCode: booking.bookingCode,
                 paid: field === "paid" ? !booking.paid : booking.paid,
@@ -491,12 +550,26 @@ const YogaSection = ({ token }) => {
                 <Button size="small" variant="outlined" onClick={() => setAnchor(todayIso())}>
                     {t("yoga.thisWeek")}
                 </Button>
-                <Button size="small" variant="outlined" onClick={() => setAnchor(addDays(anchor, 7))}>
+                <Button size="small" variant="outlined" onClick={() => setAnchor(addDays(anchor, 7))}
+                    disabled={noFutureWeeks}>
                     {t("yoga.nextWeek")}
                 </Button>
                 <Typography variant="body2" color="text.secondary" sx={{ ml: "auto" }}>
                     {shortDate(windowStart)} – {shortDate(addDays(windowStart, 6))}
                 </Typography>
+                {/* Right-hand action of the week navigation, with its own icon. */}
+                {canCopyWeekToNextWeek && (
+                    <Button
+                        size="small"
+                        variant="contained"
+                        onClick={openCopyWeekToNextWeek}
+                        startIcon={
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                        }
+                    >
+                        {t("yoga.copyWeek.action")}
+                    </Button>
+                )}
             </Stack>
 
             {data?.buyerPlan && !sellerView && (
@@ -578,11 +651,15 @@ const YogaSection = ({ token }) => {
                 ) : (
                     <>
                         <Typography variant="body2" color="text.secondary">
-                            {t("yoga.noClassesThisWeek")}
+                            {windowAfterSale
+                                ? t("yoga.saleEnded", { date: displayDate(saleEndIso) })
+                                : t("yoga.noClassesThisWeek")}
                         </Typography>
-                        <Button size="small" variant="outlined" onClick={() => setAnchor(addDays(anchor, 7))}>
-                            {t("yoga.seeNextWeek")}
-                        </Button>
+                        {!noFutureWeeks && (
+                            <Button size="small" variant="outlined" onClick={() => setAnchor(addDays(anchor, 7))}>
+                                {t("yoga.seeNextWeek")}
+                            </Button>
+                        )}
                     </>
                 )}
                 <Typography variant="caption" color="text.secondary" sx={{ ml: "auto" }}>

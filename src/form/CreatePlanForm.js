@@ -142,6 +142,7 @@ const CreatePlanForm = ({ open, onClose, onSuccess, users = [] }) => {
     try {
       const res = await api.post(`${contextPath}/admin/v1/paymentPlan/check`, {
         username: username.trim(),
+        planUserCode: selectedPlan?.planUserCode || null,
       });
       const data = res.data || {};
       if (!data.allowed) {
@@ -233,6 +234,9 @@ const CreatePlanForm = ({ open, onClose, onSuccess, users = [] }) => {
         sellerRequest,
         startAt: fromInputValue(windowStart)?.getTime() ?? null,
         endAt: fromInputValue(windowEnd)?.getTime() ?? null,
+        // The plan picked in step 1 pays for this link, and its slot comes
+        // back to exactly this plan when the link ends.
+        planUserCode: selectedPlan?.planUserCode || null,
       };
 
       if (hasProductData) {
@@ -374,6 +378,10 @@ const CreatePlanForm = ({ open, onClose, onSuccess, users = [] }) => {
                       <Divider orientation="vertical" flexItem />
                       <Typography variant="body2" color="text.secondary">
                         {t("generatePlan.remaining")}: {plan.remaining}
+                      </Typography>
+                      <Divider orientation="vertical" flexItem />
+                      <Typography variant="caption" color="text.secondary">
+                        {t("generatePlan.validFrom")}: {plan.activeDate || "-"}
                       </Typography>
                       <Divider orientation="vertical" flexItem />
                       <Typography variant="caption" color="text.secondary">

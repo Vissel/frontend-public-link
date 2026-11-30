@@ -509,6 +509,39 @@
         "note": "Ghi chú",
         "sellerNote": "Ghi chú người bán",
         "noOrders": "Không có bản ghi đơn hàng nào.",
+        "management": "Công cụ của người bán",
+        "managementDesc": "Các thao tác giống người bán trên trang bán: sửa sản phẩm, dời cửa sổ bán, xuất báo cáo.",
+        "badmintonConsole": "Quản lý sân & đặt sân",
+        "badmintonConsoleDesc": "Lưới sân và quyết định đặt sân của người bán, mở dưới quyền admin.",
+        "yogaConsole": "Bảng điều khiển yoga",
+        "yogaConsoleDesc": "Lịch và quản lý lớp của người bán, mở dưới quyền admin: thêm hoặc chép lớp, duyệt đặt lớp, chép tuần sang tuần sau.",
+        "extendPlan": {
+            "action": "Gia hạn gói",
+            "title": "Gia hạn gói thanh toán của người bán",
+            "desc": "Bán thêm ngày cho gói đang chạy của {{username}}: đơn chờ thanh toán, sau đó bạn đánh dấu đã trả.",
+            "plan": "Gói",
+            "endsAt": "Kết thúc",
+            "remaining": "Còn lại",
+            "column": "Thao tác",
+            "extend": "Gia hạn",
+            "days": "Số ngày thêm",
+            "confirm": "Tạo đơn thanh toán",
+            "orderTitle": "Đơn gia hạn: {{days}} ngày, {{fee}} VND",
+            "newEnd": "Ngày kết thúc sau khi trả",
+            "openPayment": "Mở trang thanh toán",
+            "copyLink": "Chép liên kết",
+            "markPaid": "Đánh dấu đã trả",
+            "paidDone": "Đã đánh dấu trả tiền; ngày kết thúc gói đã dời.",
+            "pendingOrders": "Chờ thanh toán",
+            "viewPayment": "Xem thanh toán",
+            "noActivePlans": "Người bán không có gói đang chạy.",
+            "errors": {
+                "load": "Không tải được danh sách gói của người bán.",
+                "extend": "Không tạo được đơn gia hạn.",
+                "markPaid": "Không đánh dấu được đã trả.",
+                "days": "Nhập số ngày cần thêm."
+            }
+        },
         "errors": {
             "noUuid": "Không có UUID yêu cầu nào được cung cấp.",
             "fetchFailed": "Không thể tải chi tiết môi trường."
@@ -696,7 +729,7 @@
         "minutesAgo": "{{count}} phút trước",
         "hoursAgo": "{{count}} giờ trước",
         "from": "Từ:",
-        "admin": "Quản trị",
+        "admin": "Quản trị viên",
         "environment": "Môi trường:",
         "payment": {
             "seller": "Người bán",
@@ -941,6 +974,7 @@
             "submit": "Không thể tạo môi trường bán hàng ngay lúc này."
         },
         "validUntil": "Hiệu lực đến",
+        "validFrom": "Hiệu lực từ",
         "linkExpiryNotice": "Link sản phẩm này sẽ ngừng hoạt động lúc {{expiry}} - hết thời gian gói đã thanh toán. Để tiếp tục bán sau thời điểm đó, vui lòng liên hệ quản trị qua chat hoặc mua gói mới."
     },
     "planWindow": {
@@ -956,16 +990,16 @@
         "loadError": "Không thể tính thời hạn của gói. Vui lòng thử lại."
     },
     "productTitle": {
-            "edit": "Sửa tên sản phẩm",
-            "dialogTitle": "Đổi tên sản phẩm",
-            "label": "Tên sản phẩm",
-            "saved": "Đã cập nhật tên sản phẩm.",
-            "errors": {
-                "required": "Tên sản phẩm là bắt buộc.",
-                "tooLong": "Tên sản phẩm tối đa 250 ký tự.",
-                "saveFailed": "Không cập nhật được tên sản phẩm."
-            }
-        },
+        "edit": "Sửa tên sản phẩm",
+        "dialogTitle": "Đổi tên sản phẩm",
+        "label": "Tên sản phẩm",
+        "saved": "Đã cập nhật tên sản phẩm.",
+        "errors": {
+            "required": "Tên sản phẩm là bắt buộc.",
+            "tooLong": "Tên sản phẩm tối đa 250 ký tự.",
+            "saveFailed": "Không cập nhật được tên sản phẩm."
+        }
+    },
     "saleWindow": {
         "title": "Thời gian bán",
         "start": "Bắt đầu lúc",
@@ -1010,6 +1044,7 @@
             "submit": "Không thể tạo link sản phẩm ngay lúc này."
         },
         "validUntil": "Hiệu lực đến",
+        "validFrom": "Hiệu lực từ",
         "linkExpiryNotice": "Link sản phẩm này sẽ ngừng hoạt động lúc {{expiry}} - hết thời gian gói đã thanh toán của bạn. Để tiếp tục bán sau thời điểm đó, vui lòng liên hệ quản trị qua chat hoặc mua gói mới.",
         "wrongGroup": "Gói hiện tại của bạn không dùng cho link {{group}}. Vui lòng mua hoặc chuyển sang gói {{group}} trước."
     },
@@ -1412,6 +1447,17 @@
         "goToClass": "Đến lớp này",
         "noClassesThisWeek": "Tuần này chưa có lớp nào.",
         "seeNextWeek": "Xem tuần sau",
+        "saleEnded": "Chương trình bán đã kết thúc vào {{date}}.",
+        "copyWeek": {
+            "action": "Sao chép tuần này sang tuần sau",
+            "dialogTitle": "Sao chép các lớp tuần này sang tuần sau",
+            "source": "Tuần này: {{from}} – {{to}} ({{count}} lớp)",
+            "target": "Tuần sau: {{from}} – {{to}}",
+            "newEnd": "Kết thúc bán mới",
+            "hint": "Các lớp được lặp lại hằng tuần. Gia hạn thời gian bán để bao phủ tuần sau sẽ giúp các lớp này có thể đặt chỗ ở tuần sau; không tạo thêm lớp trùng.",
+            "confirm": "Gia hạn đến {{date}}",
+            "done": "Đã gia hạn thời gian bán. Các lớp tuần sau đã có thể đặt chỗ."
+        },
         "weekSummary": "{{count}} lớp trong tuần",
         "weekFree": "{{count}} lớp còn chỗ",
         "hourClasses": "{{count}} lớp lúc {{hour}}",

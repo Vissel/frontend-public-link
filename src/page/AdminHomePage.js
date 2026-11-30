@@ -666,7 +666,7 @@ const AdminHomePage = () => {
                           "\u2014"
                         )}
                       </TableCell>
-                      <TableCell>{entry.createdBy}</TableCell>
+                      <TableCell>{entry.createdBy || "\u2014"}</TableCell>
                       <TableCell>
                         <Chip
                           size="small"

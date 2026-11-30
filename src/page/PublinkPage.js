@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
     Alert,
     Box,
@@ -7,23 +7,10 @@ import {
     CardContent,
     Chip,
     CircularProgress,
-    Dialog,
-    DialogActions,
-    DialogContent,
-    DialogTitle,
     Grid,
-    IconButton,
     Stack,
-    Table,
-    TableBody,
-    TableCell,
-    TableContainer,
-    TableHead,
-    TableRow,
     TextField,
     Typography,
-    useMediaQuery,
-    useTheme,
 } from "@mui/material";
 import { useLocation, useNavigate } from "react-router-dom";
 import { pubApi } from "../api/index";
@@ -39,22 +26,10 @@ import EnvironmentTransferCard from "../components/EnvironmentTransferCard";
 import ShareLinkQrButton from "../components/ShareLinkQrButton";
 import ProductTitleEditor from "../components/ProductTitleEditor";
 import SaleWindowEditDialog from "../form/SaleWindowEditDialog";
-import useDelayedClose from "../hooks/useDelayedClose";
+import ProductEditDialog from "../form/ProductEditDialog";
+import OrdersManageTable from "../components/OrdersManageTable";
 import { useTranslation } from "react-i18next";
 import { getExportLocale } from "../i18n/exportLocale";
-
-const MAX_IMAGES = 6;
-const MAX_FILE_SIZE_BYTES = 1 * 1024 * 1024; // 1 MB (base64 adds ~33% overhead)
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-
-const readFileAsBase64 = (file) => {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error(`Failed to read: ${file.name}`));
-        reader.readAsDataURL(file);
-    });
-};
 
 const PublinkPage = () => {
     const location = useLocation();
@@ -75,35 +50,24 @@ const PublinkPage = () => {
     const [submitting, setSubmitting] = useState(false);
     const [orderSuccess, setOrderSuccess] = useState("");
 
-    // Product edit state
+    // Product edit state: the dialog owns the form, this only tracks which
+    // product is open.
     const [editProduct, setEditProduct] = useState(null);
-    const [editForm, setEditForm] = useState({});
-    const [saving, setSaving] = useState(false);
-    const [saveError, setSaveError] = useState("");
-    const [saveSuccess, setSaveSuccess] = useState("");
-    // Image edit state: existing pics (from API) + new pics (from file picker)
-    const [existingPics, setExistingPics] = useState([]); // {data, title, link}
-    const [newImageFiles, setNewImageFiles] = useState([]); // File objects
-    const [newImagePreviews, setNewImagePreviews] = useState([]); // object URLs
-    const [imageError, setImageError] = useState("");
-    const fileInputRef = useRef(null);
-
-    // Seller note inline editing
-    const [editingNoteOrderId, setEditingNoteOrderId] = useState(null);
-    const [draftNote, setDraftNote] = useState("");
-    const noteInputRef = useRef(null);
 
     // Sale window editing. One link is one environment, so every displayed
     // time - the header chip, the planned end caption, the badge on a product
     // image - opens this single dialog.
     const [windowOpen, setWindowOpen] = useState(false);
     const [windowNotice, setWindowNotice] = useState("");
+    // Non-null while the dialog confirms a "copy this week's classes to next
+    // week" request: yoga classes repeat weekly, so the action extends the sale
+    // end to cover the target week instead of duplicating the classes.
+    const [windowCopyWeek, setWindowCopyWeek] = useState(null);
+    // Window start the yoga calendar jumps to once that extension is saved.
+    const [yogaFocusWeekStart, setYogaFocusWeekStart] = useState("");
     // Inline product-title rename (the same title-only API the lists use).
     const [titleNotice, setTitleNotice] = useState("");
     const [linkCopied, setLinkCopied] = useState(false);
-
-    const theme = useTheme();
-    const fullScreenDialog = useMediaQuery(theme.breakpoints.down("sm"));
 
     useEffect(() => {
         if (!token) {
@@ -127,13 +91,6 @@ const PublinkPage = () => {
                 setLoading(false);
             });
     }, [token]);
-
-    // Focus the input when editing starts
-    useEffect(() => {
-        if (editingNoteOrderId !== null && noteInputRef.current) {
-            noteInputRef.current.focus();
-        }
-    }, [editingNoteOrderId]);
 
     const handlePlaceOrder = async (e) => {
         e.preventDefault();
@@ -258,8 +215,31 @@ const PublinkPage = () => {
         }
     };
 
+    const openWindowEditor = () => {
+        setWindowCopyWeek(null);
+        setWindowOpen(true);
+    };
+
+    const closeWindowEditor = () => {
+        setWindowOpen(false);
+        setWindowCopyWeek(null);
+    };
+
+    /** Yoga "copy this week to next week": prefill the target week's end. */
+    const handleCopyWeekToNextWeek = (copyWeek) => {
+        setWindowCopyWeek(copyWeek);
+        setWindowOpen(true);
+    };
+
     const handleWindowSaved = async () => {
-        setWindowNotice(t("saleWindow.updated"));
+        const copyWeek = windowCopyWeek;
+        setWindowCopyWeek(null);
+        if (copyWeek) {
+            setWindowNotice(t("yoga.copyWeek.done"));
+            setYogaFocusWeekStart(copyWeek.targetStart);
+        } else {
+            setWindowNotice(t("saleWindow.updated"));
+        }
         try {
             await refreshSaleSpace();
         } catch (err) {
@@ -269,218 +249,6 @@ const PublinkPage = () => {
 
     const handleOpenEdit = (product) => {
         setEditProduct(product);
-        setEditForm({
-            productId: product.productId,
-            productName: product.productName || "",
-            price: product.price ?? 0,
-            amount: product.amount ?? 0,
-            total_amount: product.total_amount ?? 0,
-            unit: product.unit || "VND",
-        });
-        // Load existing images
-        setExistingPics(product.listPicProMap || []);
-        setNewImageFiles([]);
-        setNewImagePreviews([]);
-        setImageError("");
-        setSaveError("");
-        setSaveSuccess("");
-    };
-
-    const handleCloseEdit = () => {
-        // A pending success close must not fire into a dialog the seller
-        // already dismissed or reopened by hand.
-        cancelEditClose();
-        setEditProduct(null);
-        setEditForm({});
-        setExistingPics([]);
-        // Revoke object URLs to avoid memory leaks
-        newImagePreviews.forEach((url) => URL.revokeObjectURL(url));
-        setNewImageFiles([]);
-        setNewImagePreviews([]);
-        setImageError("");
-        setSaveError("");
-        setSaveSuccess("");
-    };
-
-    // The success alert lives inside this dialog, so dismissing it is the one
-    // last step the seller should not have to take separately: keep the alert
-    // on screen briefly, then close (see hooks/useDelayedClose).
-    const { schedule: scheduleEditClose, cancel: cancelEditClose } =
-        useDelayedClose(handleCloseEdit);
-
-    const handleEditField = (field) => (e) => {
-        const val = e.target.value;
-        setEditForm((prev) => ({
-            ...prev,
-            [field]: ["price"].includes(field) ? parseFloat(val) || 0 :
-                ["amount", "total_amount"].includes(field) ? parseInt(val, 10) || 0 : val,
-        }));
-    };
-
-    const handleSaveProduct = async () => {
-        if (!editForm.productName.trim()) {
-            setSaveError(t("publink.errors.productNameRequired"));
-            return;
-        }
-        setSaving(true);
-        setSaveError("");
-        setSaveSuccess("");
-
-        try {
-            // Detect if pictures have changed
-            const originalPicsCount = (editProduct.listPicProMap || []).length;
-            const picsChanged = newImageFiles.length > 0 || existingPics.length !== originalPicsCount;
-
-            // Build the request payload
-            const payload = {
-                token,
-                productId: editForm.productId,
-                productName: editForm.productName,
-                price: editForm.price,
-                amount: editForm.amount,
-                totalAmount: editForm.total_amount,
-                unit: editForm.unit,
-            };
-
-            // Only send listPicProMap if pictures have changed
-            if (picsChanged) {
-                // Convert new image files to base64 data URIs
-                const newPicData = await Promise.all(
-                    newImageFiles.map((file) => readFileAsBase64(file))
-                );
-
-                // Build listPicProMap: keep existing + append new
-                payload.listPicProMap = [
-                    ...existingPics.map((pic) => ({
-                        data: pic.data || null,
-                        link: pic.link || null,
-                        title: pic.title || "product-image",
-                    })),
-                    ...newPicData.map((dataUri) => ({
-                        data: dataUri,
-                        link: null,
-                        title: "product-image",
-                    })),
-                ];
-            }
-
-            await pubApi.post("/api/v1/seller/product/update", payload);
-            setSaveSuccess(t("publink.success.productUpdated"));
-            const refreshedSaleSpace = await refreshSaleSpace();
-            // Use the refresh response rather than the pre-save render state.
-            const refreshed = refreshedSaleSpace.listProduct?.find(
-                (p) => p.productId === editForm.productId
-            );
-            if (refreshed) {
-                setEditProduct(refreshed);
-                setExistingPics(refreshed.listPicProMap || []);
-            }
-            // Clear new images after save
-            newImagePreviews.forEach((url) => URL.revokeObjectURL(url));
-            setNewImageFiles([]);
-            setNewImagePreviews([]);
-            scheduleEditClose();
-        } catch (err) {
-            console.error("Update product failed:", err);
-            const errData = err?.response?.data;
-            setSaveError(
-                (typeof errData === "string" && errData) ||
-                errData?.errorMessage ||
-                errData?.message ||
-                t("publink.errors.updateFailed")
-            );
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleToggleDelivered = async (order) => {
-        try {
-            await pubApi.post("/api/v1/seller/order/delivery", {
-                orderId: order.orderId,
-                token,
-                delivered: !order.delivered,
-            });
-            await refreshSaleSpace();
-        } catch (err) {
-            console.error("Toggle delivered failed:", err);
-        }
-    };
-
-    const handleToggleGetMoney = async (order) => {
-        try {
-            await pubApi.post("/api/v1/seller/order/getmoney", {
-                orderId: order.orderId,
-                token,
-                getMoney: !order.getMoney,
-            });
-            await refreshSaleSpace();
-        } catch (err) {
-            console.error("Toggle getMoney failed:", err);
-        }
-    };
-
-    const handleSaveSellerNote = async (order) => {
-        try {
-            await pubApi.post("/api/v1/seller/order/note", {
-                orderId: order.orderId,
-                token,
-                sellerNote: draftNote,
-            });
-            setEditingNoteOrderId(null);
-            setDraftNote("");
-            await refreshSaleSpace();
-        } catch (err) {
-            console.error("Save seller note failed:", err);
-        }
-    };
-
-    const handleStartEditNote = (order) => {
-        setEditingNoteOrderId(order.orderId);
-        setDraftNote(order.sellerNote || "");
-    };
-
-    const handleCancelEditNote = () => {
-        setEditingNoteOrderId(null);
-        setDraftNote("");
-    };
-
-    const handleAddImages = (e) => {
-        setImageError("");
-        const files = Array.from(e.target.files);
-        const totalImages = existingPics.length + newImageFiles.length;
-
-        if (totalImages + files.length > MAX_IMAGES) {
-            setImageError(`${t("publink.errors.maxImages")}`);
-            return;
-        }
-        for (const file of files) {
-            if (!ALLOWED_TYPES.includes(file.type)) {
-                setImageError(t("publink.errors.fileType"));
-                return;
-            }
-            if (file.size > MAX_FILE_SIZE_BYTES) {
-                setImageError(t("publink.errors.fileSize"));
-                return;
-            }
-        }
-
-        const updated = [...newImageFiles, ...files].slice(0, MAX_IMAGES);
-        setNewImageFiles(updated);
-        // Create object URLs for previews
-        const newUrls = files.map((f) => URL.createObjectURL(f));
-        setNewImagePreviews((prev) => [...prev, ...newUrls].slice(0, MAX_IMAGES));
-        e.target.value = "";
-    };
-
-    const handleRemoveExistingPic = (index) => {
-        setExistingPics((prev) => prev.filter((_, i) => i !== index));
-    };
-
-    const handleRemoveNewImage = (index) => {
-        URL.revokeObjectURL(newImagePreviews[index]);
-        setNewImageFiles((prev) => prev.filter((_, i) => i !== index));
-        setNewImagePreviews((prev) => prev.filter((_, i) => i !== index));
     };
 
     if (loading) {
@@ -531,6 +299,10 @@ const PublinkPage = () => {
     const isScheduled = Boolean(saleSpace.notStartedYet);
     const isYoga = saleSpace.productType === "YOGA_BOOKING";
     const isBadminton = saleSpace.productType === "BADMINTON_COURT";
+    // Header artwork: the first picture of the displayed product, whatever the
+    // product type. It fills the middle slot of the header at the same width
+    // as the transfer card and never adds height of its own.
+    const firstProductPic = saleSpace.listProduct?.[0]?.listPicProMap?.[0] || null;
     // Only the seller edits the window, and only while it runs: the server
     // refuses a sale that is already closed, and an admin has no role for the
     // seller-only endpoint anyway.
@@ -568,9 +340,14 @@ const PublinkPage = () => {
     return (
         <PageContainer maxWidth="lg">
             <Stack spacing={3}>
-                {/* Header */}
+                {/* Header: yoga/badminton pages carry a single product whose name
+                    would otherwise stay hidden below the fold, so it is appended
+                    to the space title. */}
                 <SectionBlock
-                    title={`${t("publink.saleSpace")} ${saleSpace.sellerFullName || ""}`}
+                    title={`${t("publink.saleSpace")} ${saleSpace.sellerFullName || ""}${(isYoga || isBadminton) && saleSpace.listProduct?.[0]?.productName
+                            ? ` - ${saleSpace.listProduct[0].productName}`
+                            : ""
+                        }`}
                     description={
                         isSeller
                             ? t("publink.sellerView")
@@ -622,7 +399,7 @@ const PublinkPage = () => {
                                         targetDate={saleSpace.plannedEndedAt}
                                         {...(canEditWindow
                                             ? {
-                                                onClick: () => setWindowOpen(true),
+                                                onClick: () => openWindowEditor(),
                                                 title: t("publink.editTimeHint"),
                                             }
                                             : {})}
@@ -650,7 +427,7 @@ const PublinkPage = () => {
                                         variant="caption"
                                         color={canEditWindow ? "text.primary" : "text.secondary"}
                                         title={canEditWindow ? t("publink.editTimeHint") : undefined}
-                                        onClick={canEditWindow ? () => setWindowOpen(true) : undefined}
+                                        onClick={canEditWindow ? () => openWindowEditor() : undefined}
                                         sx={canEditWindow
                                             ? {
                                                 cursor: "pointer",
@@ -685,6 +462,36 @@ const PublinkPage = () => {
                                 </Alert>
                             )}
                         </Stack>
+                        {firstProductPic && (
+                            <Box
+                                sx={{
+                                    position: "relative",
+                                    width: { xs: "100%", md: 360 },
+                                    height: { xs: 220, md: "auto" },
+                                    flexShrink: 0,
+                                    minHeight: 0,
+                                    // Stretch to whatever height the row already
+                                    // has: the absolutely positioned image adds
+                                    // none, so the header card never grows.
+                                    alignSelf: { md: "stretch" },
+                                }}
+                            >
+                                <Box
+                                    component="img"
+                                    src={firstProductPic.data || firstProductPic.link}
+                                    alt={saleSpace.listProduct[0].productName || "product"}
+                                    sx={{
+                                        position: "absolute",
+                                        inset: 0,
+                                        width: "100%",
+                                        height: "100%",
+                                        objectFit: "cover",
+                                        borderRadius: 2,
+                                        display: "block",
+                                    }}
+                                />
+                            </Box>
+                        )}
                         <Box
                             sx={{
                                 width: { xs: "100%", md: 360 },
@@ -722,7 +529,14 @@ const PublinkPage = () => {
                         />
                     </Stack>
                 )}
-                {isYoga && <YogaSection token={token} />}
+                {isYoga && (
+                    <YogaSection
+                        token={token}
+                        saleEndedAt={saleSpace.plannedEndedAt}
+                        onCopyWeekToNextWeek={canEditWindow ? handleCopyWeekToNextWeek : undefined}
+                        focusWeekStart={yogaFocusWeekStart}
+                    />
+                )}
                 {isBadminton && (
                     <BadmintonSection token={token} transferInfo={saleSpace.transferInfo} />
                 )}
@@ -775,7 +589,7 @@ const PublinkPage = () => {
                                                 <Stack direction="row" sx={{ mb: 1 }}>
                                                     <CountdownChip
                                                         targetDate={saleSpace.plannedEndedAt}
-                                                        onClick={() => setWindowOpen(true)}
+                                                        onClick={() => openWindowEditor()}
                                                         title={t("publink.editTimeHint")}
                                                     />
                                                 </Stack>
@@ -841,131 +655,11 @@ const PublinkPage = () => {
                         title={t("publink.orders")}
                         description={t("publink.ordersDesc")}
                     >
-                        <TableContainer>
-                            {/* Seven columns cannot share a phone's width: the
-                                table keeps a readable minimum and the container
-                                swipes sideways instead of crushing every cell. */}
-                            <Table size="small" sx={{ minWidth: 840 }}>
-                                <TableHead>
-                                    <TableRow>
-                                        <TableCell>{t("publink.time")}</TableCell>
-                                        <TableCell>{t("publink.buyer")}</TableCell>
-                                        <TableCell>{t("publink.amount")}</TableCell>
-                                        <TableCell>{t("publink.note")}</TableCell>
-                                        <TableCell>{t("publink.delivered")}</TableCell>
-                                        <TableCell>{t("publink.paid")}</TableCell>
-                                        <TableCell>{t("publink.sellerNote")}</TableCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {saleSpace.listOrder.map((order) => (
-                                        <TableRow key={order.orderId} hover>
-                                            <TableCell>{order.orderedTime || "—"}</TableCell>
-                                            <TableCell>{order.buyer || "—"}</TableCell>
-                                            <TableCell>
-                                                {order.amount} {order.unit || ""}
-                                            </TableCell>
-                                            <TableCell>{order.note || "—"}</TableCell>
-                                            <TableCell>
-                                                <Chip
-                                                    label={order.delivered ? t("common.yes") : t("common.no")}
-                                                    color={order.delivered ? "success" : "default"}
-                                                    size="small"
-                                                    clickable={canManageOrders}
-                                                    onClick={(e) => {
-                                                        if (!canManageOrders) return;
-                                                        e.stopPropagation();
-                                                        handleToggleDelivered(order);
-                                                    }}
-                                                />
-                                            </TableCell>
-                                            <TableCell>
-                                                <Chip
-                                                    label={order.getMoney ? t("common.yes") : t("common.no")}
-                                                    color={order.getMoney ? "success" : "default"}
-                                                    size="small"
-                                                    clickable={canManageOrders}
-                                                    onClick={(e) => {
-                                                        if (!canManageOrders) return;
-                                                        e.stopPropagation();
-                                                        handleToggleGetMoney(order);
-                                                    }}
-                                                />
-                                            </TableCell>
-                                            <TableCell
-                                                onClick={(e) => e.stopPropagation()}
-                                                sx={{ minWidth: 120 }}
-                                            >
-                                                {canManageOrders ? (
-                                                    editingNoteOrderId === order.orderId ? (
-                                                        <Stack direction="row" spacing={0.5} alignItems="center">
-                                                            <TextField
-                                                                inputRef={noteInputRef}
-                                                                size="small"
-                                                                value={draftNote}
-                                                                onChange={(e) => setDraftNote(e.target.value)}
-                                                                onKeyDown={(e) => {
-                                                                    if (e.key === "Enter") {
-                                                                        e.preventDefault();
-                                                                        handleSaveSellerNote(order);
-                                                                    } else if (e.key === "Escape") {
-                                                                        handleCancelEditNote();
-                                                                    }
-                                                                }}
-                                                                onBlur={() => {
-                                                                    setTimeout(() => {
-                                                                        if (editingNoteOrderId === order.orderId) {
-                                                                            handleSaveSellerNote(order);
-                                                                        }
-                                                                    }, 150);
-                                                                }}
-                                                                sx={{
-                                                                    "& .MuiInputBase-input": { py: 0.5, fontSize: "0.8rem" },
-                                                                    "& .MuiOutlinedInput-root": { "& fieldset": { borderColor: "divider" } },
-                                                                }}
-                                                                inputProps={{ maxLength: 200 }}
-                                                            />
-                                                            <IconButton
-                                                                size="small"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    handleSaveSellerNote(order);
-                                                                }}
-                                                                sx={{ p: 0.5 }}
-                                                                title="Save note"
-                                                            >
-                                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                                                            </IconButton>
-                                                        </Stack>
-                                                    ) : (
-                                                        <Stack direction="row" spacing={0.5} alignItems="center">
-                                                            <Typography variant="body2" sx={{ fontSize: "0.8rem" }}>
-                                                                {order.sellerNote || "\u2014"}
-                                                            </Typography>
-                                                            <IconButton
-                                                                size="small"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    handleStartEditNote(order);
-                                                                }}
-                                                                sx={{ p: 0.5 }}
-                                                                title="Edit note"
-                                                            >
-                                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
-                                                            </IconButton>
-                                                        </Stack>
-                                                    )
-                                                ) : (
-                                                    <Typography variant="body2" sx={{ fontSize: "0.8rem" }}>
-                                                        {order.sellerNote || "\u2014"}
-                                                    </Typography>
-                                                )}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </TableContainer>
+                        <OrdersManageTable
+                            orders={saleSpace.listOrder}
+                            token={token}
+                            onRefresh={refreshSaleSpace}
+                        />
                     </SectionBlock>
                 )}
 
@@ -1056,203 +750,26 @@ const PublinkPage = () => {
                 )}
             </Stack>
 
-            {/* Product Edit Dialog */}
-            <Dialog
-                open={Boolean(editProduct)}
-                onClose={handleCloseEdit}
-                fullScreen={fullScreenDialog}
-                maxWidth="sm"
-                fullWidth
-            >
-                <DialogTitle sx={{ pb: 1 }}>
-                    {t("publink.editProductTitle")}
-                </DialogTitle>
-                <DialogContent dividers>
-                    <Stack spacing={2.5} sx={{ pt: 1 }}>
-                        {saveError && <Alert severity="error">{saveError}</Alert>}
-                        {saveSuccess && <Alert severity="success">{saveSuccess}</Alert>}
-                        <TextField
-                            label={t("publink.productName")}
-                            value={editForm.productName || ""}
-                            onChange={handleEditField("productName")}
-                            required
-                            fullWidth
-                        />
-                        <TextField
-                            label={t("publink.price")}
-                            type="number"
-                            value={editForm.price ?? 0}
-                            onChange={handleEditField("price")}
-                            inputProps={{ min: 0, step: "any" }}
-                            fullWidth
-                        />
-                        <TextField
-                            label={t("publink.unit")}
-                            value={editForm.unit || ""}
-                            onChange={handleEditField("unit")}
-                            placeholder={t("publink.unitPlaceholder")}
-                            fullWidth
-                        />
-                        <TextField
-                            label={t("publink.totalAvailable")}
-                            type="number"
-                            value={editForm.amount ?? 0}
-                            onChange={handleEditField("amount")}
-                            inputProps={{ min: 0 }}
-                            fullWidth
-                        />
-                        {/* <TextField
-                            label="Per Order Limit"
-                            type="number"
-                            value={editForm.amount ?? 0}
-                            onChange={handleEditField("amount")}
-                            inputProps={{ min: 0 }}
-                            fullWidth
-                        /> */}
+            {/* Product edit: shared dialog; the page only tracks which product
+                is open and refreshes once a save lands. */}
+            <ProductEditDialog
+                product={editProduct}
+                token={token}
+                onClose={() => setEditProduct(null)}
+                onSaved={async (productId) => {
+                    const refreshed = await refreshSaleSpace();
+                    return refreshed?.listProduct?.find((p) => p.productId === productId);
+                }}
+            />
 
-                        {/* Image Management */}
-                        <Stack spacing={1.5}>
-                            <Typography variant="subtitle2">
-                                {t("publink.images")} ({existingPics.length + newImageFiles.length}/{MAX_IMAGES})
-                            </Typography>
-                            <Typography variant="body2" color="text.secondary">
-                                {t("publink.imagesNote")}
-                            </Typography>
-
-                            {imageError && (
-                                <Typography variant="caption" color="error">
-                                    {imageError}
-                                </Typography>
-                            )}
-
-                            {existingPics.length + newImageFiles.length < MAX_IMAGES && (
-                                <Button component="label" variant="outlined" size="small" sx={{ alignSelf: "flex-start" }}>
-                                    {t("publink.addImages")}
-                                    <Box
-                                        component="input"
-                                        hidden
-                                        type="file"
-                                        multiple
-                                        accept="image/jpeg,image/png,image/webp"
-                                        ref={fileInputRef}
-                                        onChange={handleAddImages}
-                                    />
-                                </Button>
-                            )}
-
-                            {/* Existing images */}
-                            {existingPics.length > 0 && (
-                                <Grid container spacing={1}>
-                                    {existingPics.map((pic, i) => (
-                                        <Grid key={`existing-${i}`} size={{ xs: 4, sm: 3 }}>
-                                            <Box sx={{ position: "relative" }}>
-                                                <Box
-                                                    component="img"
-                                                    src={pic.data || pic.link}
-                                                    alt={pic.title || `img-${i}`}
-                                                    sx={{
-                                                        width: "100%",
-                                                        aspectRatio: "1 / 1",
-                                                        objectFit: "cover",
-                                                        borderRadius: 1.5,
-                                                        display: "block",
-                                                        border: "1px solid",
-                                                        borderColor: "divider",
-                                                    }}
-                                                />
-                                                <Button
-                                                    size="small"
-                                                    onClick={() => handleRemoveExistingPic(i)}
-                                                    sx={{
-                                                        position: "absolute",
-                                                        top: 2,
-                                                        right: 2,
-                                                        minWidth: 22,
-                                                        width: 22,
-                                                        height: 22,
-                                                        p: 0,
-                                                        fontSize: 12,
-                                                        lineHeight: 1,
-                                                        bgcolor: "rgba(255,255,255,0.85)",
-                                                        color: "error.main",
-                                                        "&:hover": { bgcolor: "rgba(255,255,255,0.95)" },
-                                                    }}
-                                                >
-                                                    ✕
-                                                </Button>
-                                            </Box>
-                                        </Grid>
-                                    ))}
-                                </Grid>
-                            )}
-
-                            {/* New image previews */}
-                            {newImagePreviews.length > 0 && (
-                                <Grid container spacing={1}>
-                                    {newImagePreviews.map((previewUrl, i) => (
-                                        <Grid key={`new-${i}`} size={{ xs: 4, sm: 3 }}>
-                                            <Box sx={{ position: "relative" }}>
-                                                <Box
-                                                    component="img"
-                                                    src={previewUrl}
-                                                    alt={`new-img-${i}`}
-                                                    sx={{
-                                                        width: "100%",
-                                                        aspectRatio: "1 / 1",
-                                                        objectFit: "cover",
-                                                        borderRadius: 1.5,
-                                                        display: "block",
-                                                        border: "2px solid",
-                                                        borderColor: "primary.main",
-                                                    }}
-                                                />
-                                                <Button
-                                                    size="small"
-                                                    onClick={() => handleRemoveNewImage(i)}
-                                                    sx={{
-                                                        position: "absolute",
-                                                        top: 2,
-                                                        right: 2,
-                                                        minWidth: 22,
-                                                        width: 22,
-                                                        height: 22,
-                                                        p: 0,
-                                                        fontSize: 12,
-                                                        lineHeight: 1,
-                                                        bgcolor: "rgba(255,255,255,0.85)",
-                                                        color: "error.main",
-                                                        "&:hover": { bgcolor: "rgba(255,255,255,0.95)" },
-                                                    }}
-                                                >
-                                                    ✕
-                                                </Button>
-                                            </Box>
-                                        </Grid>
-                                    ))}
-                                </Grid>
-                            )}
-                        </Stack>
-                    </Stack>
-                </DialogContent>
-                <DialogActions sx={{ px: 3, py: 2 }}>
-                    <Button onClick={handleCloseEdit} disabled={saving}>
-                        {t("common.cancel")}
-                    </Button>
-                    <Button
-                        onClick={handleSaveProduct}
-                        variant="contained"
-                        disabled={saving}
-                    >
-                        {saving ? t("publink.saving") : t("publink.saveChanges")}
-                    </Button>
-                </DialogActions>
-            </Dialog>
-
-            {/* Sale window edit: opened by clicking any displayed closing time. */}
+            {/* Sale window edit: opened by clicking any displayed closing time,
+                or by the yoga "copy this week to next week" action. */}
             <SaleWindowEditDialog
                 open={windowOpen}
                 environment={buildWindowEnvironment()}
-                onClose={() => setWindowOpen(false)}
+                suggestedEndValue={windowCopyWeek?.endAt}
+                copyWeek={windowCopyWeek}
+                onClose={closeWindowEditor}
                 onSaved={handleWindowSaved}
             />
         </PageContainer>

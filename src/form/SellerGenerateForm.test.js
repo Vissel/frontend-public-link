@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import i18n from "../i18n";
 import { pubApi } from "../api";
 import PickerProvider from "../components/PickerProvider";
@@ -27,12 +27,13 @@ const PRODUCT_PLAN = {
     fee: 3000,
     planDay: 1,
     remaining: 1,
+    activeDate: "2026-11-29 08:00:00",
     endedDate: "2026-11-30 00:00:00",
     planGroup: "PRODUCT",
     displayName: "seller-1",
 };
 
-const allowedGate = { allowed: true, remaining: 1, endedDate: "2026-11-30 00:00:00" };
+const allowedGate = { allowed: true, remaining: 1, endedDate: "2030-11-30 00:00:00" };
 const wrongGroupGate = {
     allowed: false,
     reason: "WRONG_GROUP",
@@ -78,6 +79,9 @@ describe("SellerGenerateForm plan gate", () => {
             Promise.resolve({ data: gateFor(config, { YOGA_BOOKING: wrongGroupGate }) }));
 
         renderForm();
+        // The step-1 row shows the plan's own window, start included: the
+        // seller picks a plan knowing when it began, not only when it ends.
+        expect(await screen.findByText(/Valid from: 2026-11-29 08:00:00/)).toBeInTheDocument();
         await goToStep2();
 
         expect(screen.getByRole("button", { name: "Yoga booking" })).toBeDisabled();
@@ -121,5 +125,35 @@ describe("SellerGenerateForm plan gate", () => {
         expect(await screen.findByText(/payment plan has ended or has no slot left/)).toBeInTheDocument();
         const urls = pubApi.post.mock.calls.map((call) => call[0]);
         expect(urls).not.toContain("/api/generator/createSaleEnvironment");
+    });
+
+    /**
+     * The plan picked in step 1 is the plan that pays: every gate question and
+     * the creation itself must name it, so the slot that comes back when the
+     * link ends returns to exactly the row the seller chose.
+     */
+    it("spends the plan the seller picked and names it in every call", async () => {
+        pubApi.post.mockImplementation((url) => {
+            if (url.includes("generateRequestId")) {
+                return Promise.resolve({ data: { requestUuid: "req-1" } });
+            }
+            if (url.includes("createSaleEnvironment")) {
+                return Promise.resolve({ data: { urlString: "/p/1" } });
+            }
+            return Promise.resolve({ data: allowedGate });
+        });
+
+        renderForm();
+        await goToStep2();
+        fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+        await waitFor(() => expect(pubApi.post).toHaveBeenCalledWith(
+            "/api/generator/createSaleEnvironment",
+            expect.objectContaining({ planUserCode: "pu-1" })
+        ));
+        const checkCalls = pubApi.post.mock.calls.filter((call) => call[0] === "/api/v1/sellerPlan/check");
+        expect(checkCalls.length).toBeGreaterThanOrEqual(2);
+        checkCalls.forEach((call) =>
+            expect(call[2]?.params).toEqual(expect.objectContaining({ planUserCode: "pu-1" })));
     });
 });

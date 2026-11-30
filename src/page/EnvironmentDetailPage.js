@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
     Alert,
     Box,
@@ -17,12 +17,19 @@ import {
     Typography,
 } from "@mui/material";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import api from "../api";
+import api, { pubApi } from "../api";
 import config from "../api/config";
 import PageContainer from "../components/PageContainer";
 import SectionBlock from "../components/SectionBlock";
 import { CountdownBadge } from "../components/CountdownTimer";
 import ShareLinkQrButton from "../components/ShareLinkQrButton";
+import OrdersManageTable from "../components/OrdersManageTable";
+import BadmintonSection from "../components/BadmintonSection";
+import YogaSection from "../components/YogaSection";
+import ProductEditDialog from "../form/ProductEditDialog";
+import SaleWindowEditDialog from "../form/SaleWindowEditDialog";
+import AdminExtendPlanDialog from "../form/AdminExtendPlanDialog";
+import { getExportLocale } from "../i18n/exportLocale";
 import { useTranslation } from "react-i18next";
 
 const contextPath = "/publiclink";
@@ -35,6 +42,17 @@ const EnvironmentDetailPage = () => {
     const [loading, setLoading] = useState(true);
     const [copiedKey, setCopiedKey] = useState("");
     const [extending, setExtending] = useState(false);
+    // Seller-side console: the public sale space loaded with the environment's
+    // own link token, plus the dialogs and the yoga range list it feeds.
+    const [saleSpace, setSaleSpace] = useState(null);
+    const [editProduct, setEditProduct] = useState(null);
+    const [windowOpen, setWindowOpen] = useState(false);
+    const [manageNotice, setManageNotice] = useState("");
+    // Week carry-over request handed up by the yoga console: the confirmation
+    // dialog prefills its end and the calendar jumps once the save lands.
+    const [windowCopyWeek, setWindowCopyWeek] = useState(null);
+    const [yogaFocusWeekStart, setYogaFocusWeekStart] = useState("");
+    const [extendOpen, setExtendOpen] = useState(false);
     const navigate = useNavigate();
     const frontendOrigin = window.location.origin;
     const { t } = useTranslation();
@@ -98,31 +116,103 @@ const EnvironmentDetailPage = () => {
         }
     };
 
+    const fetchDetail = async () => {
+        try {
+            setError("");
+            const res = await api.get(
+                `${contextPath}/admin/v1/getEnvironmentDetail`,
+                { params: { requestUuid } }
+            );
+            setDetail(res.data);
+        } catch (err) {
+            console.error("Failed to fetch environment detail", err);
+            setError(t("environmentDetail.errors.fetchFailed"));
+        } finally {
+            setLoading(false);
+        }
+    };
+
     useEffect(() => {
         if (!requestUuid) {
             setError(t("environmentDetail.errors.noUuid"));
             setLoading(false);
             return;
         }
-
-        const fetchDetail = async () => {
-            try {
-                setError("");
-                const res = await api.get(
-                    `${contextPath}/admin/v1/getEnvironmentDetail`,
-                    { params: { requestUuid } }
-                );
-                setDetail(res.data);
-            } catch (err) {
-                console.error("Failed to fetch environment detail", err);
-                setError(t("environmentDetail.errors.fetchFailed"));
-            } finally {
-                setLoading(false);
-            }
-        };
-
         fetchDetail();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [requestUuid]);
+
+    // The public link carries the token every token-scoped endpoint needs, so
+    // the admin console reuses it instead of minting anything new.
+    const token = useMemo(() => {
+        const match = /(?:[?&])token=([^&]+)/.exec(detail?.publicLink || "");
+        return match ? decodeURIComponent(match[1]) : "";
+    }, [detail]);
+
+    useEffect(() => {
+        if (!token) return;
+        let ignore = false;
+        pubApi
+            .post("/api/v1/publish/publink", {}, { params: { token } })
+            .then((res) => {
+                if (!ignore) setSaleSpace(res.data);
+            })
+            .catch((err) => {
+                console.error("Failed to load sale space for admin console", err);
+            });
+        return () => {
+            ignore = true;
+        };
+    }, [token]);
+
+    const productType = saleSpace?.productType || "";
+    const isYoga = productType === "YOGA_BOOKING";
+    const isBadminton = productType === "BADMINTON_COURT";
+    const canEditWindow = saleSpace?.envState === "ACTIVE" && Boolean(saleSpace?.reqUuid);
+
+    const exportToExcel = async () => {
+        if (!requestUuid) return;
+        try {
+            const response = await pubApi.post(
+                "/api/v1/seller/export",
+                { requestUUID: requestUuid, locale: getExportLocale() },
+                { responseType: "blob" }
+            );
+            const blob = new Blob(
+                [response.data],
+                { type: response.headers["content-type"] || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }
+            );
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `export-${requestUuid}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (err) {
+            console.error("Export failed", err);
+        }
+    };
+
+    const handleWindowSaved = async () => {
+        const copyWeek = windowCopyWeek;
+        setWindowCopyWeek(null);
+        setManageNotice(copyWeek ? t("yoga.copyWeek.done") : t("saleWindow.updated"));
+        if (copyWeek) {
+            setYogaFocusWeekStart(copyWeek.targetStart);
+        }
+        try {
+            await fetchDetail();
+        } catch (err) {
+            console.error("Failed to refresh after sale window update", err);
+        }
+    };
+
+    const handleCopyWeekToNextWeek = (copyWeek) => {
+        setWindowCopyWeek(copyWeek);
+        setWindowOpen(true);
+    };
 
     if (loading) {
         return (
@@ -420,68 +510,106 @@ const EnvironmentDetailPage = () => {
                         title={t("environmentDetail.orders")}
                         description={t("environmentDetail.ordersDesc")}
                     >
-                        <TableContainer>
-                            {/* Nine columns: keep them readable and let the
-                                container swipe instead of squeezing each cell
-                                into a single word per line. */}
-                            <Table size="small" sx={{ minWidth: 1080 }}>
-                                <TableHead>
-                                    <TableRow>
-                                        <TableCell>{t("environmentDetail.orderId")}</TableCell>
-                                        <TableCell>{t("environmentDetail.orderedTime")}</TableCell>
-                                        <TableCell>{t("environmentDetail.buyer")}</TableCell>
-                                        <TableCell>{t("environmentDetail.amount")}</TableCell>
-                                        <TableCell>{t("environmentDetail.unit")}</TableCell>
-                                        <TableCell>{t("environmentDetail.delivered")}</TableCell>
-                                        <TableCell>{t("environmentDetail.paid")}</TableCell>
-                                        <TableCell>{t("environmentDetail.note")}</TableCell>
-                                        <TableCell>{t("environmentDetail.sellerNote")}</TableCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {(!detail?.orders || detail.orders.length === 0) ? (
-                                        <TableRow>
-                                            <TableCell colSpan={9} align="center">
-                                                {t("environmentDetail.noOrders")}
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        detail.orders.map((order, idx) => (
-                                            <TableRow key={idx}>
-                                                <TableCell>{order.orderId || "\u2014"}</TableCell>
-                                                <TableCell>{order.orderedTime || "\u2014"}</TableCell>
-                                                <TableCell>{order.buyer || "\u2014"}</TableCell>
-                                                <TableCell>{order.amount ?? "\u2014"}</TableCell>
-                                                <TableCell>{order.unit || "\u2014"}</TableCell>
-                                                <TableCell>
-                                                    <Chip
-                                                        size="small"
-                                                        color={order.delivered ? "success" : "default"}
-                                                        label={order.delivered ? t("common.yes") : t("common.no")}
-                                                        onClick={() => { }}
-                                                        clickable={false}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Chip
-                                                        size="small"
-                                                        color={order.getMoney ? "success" : "default"}
-                                                        label={order.getMoney ? t("common.yes") : t("common.no")}
-                                                        onClick={() => { }}
-                                                        clickable={false}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>{order.note || "\u2014"}</TableCell>
-                                                <TableCell>{order.sellerNote || "\u2014"}</TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </TableContainer>
+                        <OrdersManageTable
+                            orders={detail.orders}
+                            token={token}
+                            onRefresh={fetchDetail}
+                        />
+                    </SectionBlock>
+                )}
+
+                {/* Seller tools: the admin works on any environment through the
+                    same actions the seller has on the sale page. */}
+                <SectionBlock
+                    title={t("environmentDetail.management")}
+                    description={t("environmentDetail.managementDesc")}
+                >
+                    {manageNotice && (
+                        <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setManageNotice("")}>
+                            {manageNotice}
+                        </Alert>
+                    )}
+                    <Stack direction={{ xs: "column", sm: "row" }} spacing={1} useFlexGap>
+                        {saleSpace?.listProduct?.[0] && (
+                            <Button
+                                variant="outlined"
+                                onClick={() => setEditProduct(saleSpace.listProduct[0])}
+                            >
+                                {t("publink.editProduct")}
+                            </Button>
+                        )}
+                        {canEditWindow && (
+                            <Button variant="outlined" onClick={() => setWindowOpen(true)}>
+                                {t("saleWindow.editTitle")}
+                            </Button>
+                        )}
+                        <Button variant="outlined" onClick={exportToExcel}>
+                            {t("publink.exportExcel")}
+                        </Button>
+                        <Button variant="outlined" onClick={() => setExtendOpen(true)}>
+                            {t("environmentDetail.extendPlan.action")}
+                        </Button>
+                    </Stack>
+                </SectionBlock>
+
+                {isYoga && token && (
+                    <SectionBlock
+                        title={t("environmentDetail.yogaConsole")}
+                        description={t("environmentDetail.yogaConsoleDesc")}
+                    >
+                        <YogaSection
+                            token={token}
+                            adminMode
+                            saleEndedAt={saleSpace?.plannedEndedAt || detail?.plannedEndedAt}
+                            onCopyWeekToNextWeek={handleCopyWeekToNextWeek}
+                            focusWeekStart={yogaFocusWeekStart}
+                        />
+                    </SectionBlock>
+                )}
+
+                {isBadminton && token && (
+                    <SectionBlock
+                        title={t("environmentDetail.badmintonConsole")}
+                        description={t("environmentDetail.badmintonConsoleDesc")}
+                    >
+                        <BadmintonSection token={token} adminMode />
                     </SectionBlock>
                 )}
             </Stack>
+
+            <SaleWindowEditDialog
+                open={windowOpen}
+                adminMode
+                suggestedEndValue={windowCopyWeek?.endAt}
+                copyWeek={windowCopyWeek}
+                environment={{
+                    requestUUID: saleSpace?.reqUuid || requestUuid,
+                    plannedStartedAt: saleSpace?.plannedStartedAt,
+                    plannedEndedAt: saleSpace?.plannedEndedAt || detail?.plannedEndedAt,
+                    productName: saleSpace?.listProduct?.[0]?.productName || detail?.productName,
+                }}
+                onClose={() => {
+                    setWindowOpen(false);
+                    setWindowCopyWeek(null);
+                }}
+                onSaved={handleWindowSaved}
+            />
+            <AdminExtendPlanDialog
+                open={extendOpen}
+                username={detail?.sellerName}
+                onClose={() => setExtendOpen(false)}
+                onSaved={fetchDetail}
+            />
+            <ProductEditDialog
+                product={editProduct}
+                token={token}
+                onClose={() => setEditProduct(null)}
+                onSaved={async (productId) => {
+                    const res = await pubApi.post("/api/v1/publish/publink", {}, { params: { token } });
+                    setSaleSpace(res.data);
+                    return res.data?.listProduct?.find((p) => p.productId === productId);
+                }}
+            />
         </PageContainer>
     );
 };

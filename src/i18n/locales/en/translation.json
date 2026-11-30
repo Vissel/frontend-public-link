@@ -509,6 +509,39 @@
         "note": "Note",
         "sellerNote": "Seller Note",
         "noOrders": "No order records.",
+        "management": "Seller tools",
+        "managementDesc": "The same actions the seller has on the sale page: edit the product, move the sale window, export the report.",
+        "badmintonConsole": "Court & booking management",
+        "badmintonConsoleDesc": "The seller court grid and booking decisions, opened as admin.",
+        "yogaConsole": "Yoga console",
+        "yogaConsoleDesc": "The seller calendar and class management, opened as admin: add or copy classes, decide bookings, carry a week forward.",
+        "extendPlan": {
+            "action": "Extend plan",
+            "title": "Extend the seller's payment plan",
+            "desc": "Sell extra days on a running plan of {{username}}: the order waits for payment, then you mark it paid.",
+            "plan": "Plan",
+            "endsAt": "Ends",
+            "remaining": "Remaining",
+            "column": "Action",
+            "extend": "Extend",
+            "days": "Days to add",
+            "confirm": "Create payment order",
+            "orderTitle": "Extension order: {{days}} day(s), {{fee}} VND",
+            "newEnd": "End date once paid",
+            "openPayment": "Open payment page",
+            "copyLink": "Copy link",
+            "markPaid": "Mark paid",
+            "paidDone": "Payment marked paid; the plan end has moved.",
+            "pendingOrders": "Waiting for pay",
+            "viewPayment": "View payment",
+            "noActivePlans": "No running plan for this seller.",
+            "errors": {
+                "load": "Failed to load the seller's plans.",
+                "extend": "Failed to create the extension order.",
+                "markPaid": "Failed to mark the payment paid.",
+                "days": "Enter how many days to add."
+            }
+        },
         "errors": {
             "noUuid": "No request UUID provided.",
             "fetchFailed": "Failed to fetch environment detail."
@@ -561,7 +594,7 @@
         "planConvertedLost": "Nothing was charged because the new plan cost no more. The surplus of {{amount}} VND was not refunded."
     },
     "publink": {
-        "saleSpace": "Sale Space",
+        "saleSpace": "Space",
         "sellerView": "Seller view — manage orders and products.",
         "buyerView": "Browse products and place your order.",
         "exportExcel": "Export Excel",
@@ -696,7 +729,7 @@
         "minutesAgo": "{{count}}m ago",
         "hoursAgo": "{{count}}h ago",
         "from": "From:",
-        "admin": "Admin",
+        "admin": "Administrator",
         "environment": "Environment:",
         "payment": {
             "seller": "Seller",
@@ -941,6 +974,7 @@
             "submit": "Unable to generate the seller environment right now."
         },
         "validUntil": "Valid until",
+        "validFrom": "Valid from",
         "linkExpiryNotice": "This product link will stop working at {{expiry}} - the end of the paid plan. To keep selling after that, contact admin via chat or buy a new plan."
     },
     "planWindow": {
@@ -956,16 +990,16 @@
         "loadError": "Unable to calculate the plan window. Please try again."
     },
     "productTitle": {
-            "edit": "Edit product title",
-            "dialogTitle": "Change product title",
-            "label": "Product title",
-            "saved": "Product title updated.",
-            "errors": {
-                "required": "Product title is required.",
-                "tooLong": "Product title must be at most 250 characters.",
-                "saveFailed": "Failed to update the product title."
-            }
-        },
+        "edit": "Edit product title",
+        "dialogTitle": "Change product title",
+        "label": "Product title",
+        "saved": "Product title updated.",
+        "errors": {
+            "required": "Product title is required.",
+            "tooLong": "Product title must be at most 250 characters.",
+            "saveFailed": "Failed to update the product title."
+        }
+    },
     "saleWindow": {
         "title": "Sale window",
         "start": "Starts at",
@@ -1010,6 +1044,7 @@
             "submit": "Unable to generate the product link right now."
         },
         "validUntil": "Valid until",
+        "validFrom": "Valid from",
         "linkExpiryNotice": "This product link will stop working at {{expiry}} - the end of your paid plan. To keep selling after that, contact admin via chat or buy a new plan.",
         "wrongGroup": "Your running plan does not cover {{group}} links. Please buy or convert to a {{group}} plan first."
     },
@@ -1412,6 +1447,17 @@
         "goToClass": "Go to this class",
         "noClassesThisWeek": "No classes in this week yet.",
         "seeNextWeek": "See next week",
+        "saleEnded": "This sale ended on {{date}}.",
+        "copyWeek": {
+            "action": "Copy this week to next week",
+            "dialogTitle": "Copy this week's classes to next week",
+            "source": "This week: {{from}} – {{to}} ({{count}} classes)",
+            "target": "Next week: {{from}} – {{to}}",
+            "newEnd": "New sale end",
+            "hint": "Classes repeat every week. Extending the sale end to cover next week makes the same classes bookable there; no duplicate classes are created.",
+            "confirm": "Extend to {{date}}",
+            "done": "Sale extended. Next week's classes are now bookable."
+        },
         "weekSummary": "{{count}} classes this week",
         "weekFree": "{{count}} with slots left",
         "hourClasses": "{{count}} class(es) at {{hour}}",

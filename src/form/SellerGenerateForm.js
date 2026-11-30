@@ -157,8 +157,12 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
   const probeTypeGates = async () => {
     try {
       const [standardRes, bookingRes] = await Promise.all([
-        pubApi.post("/api/v1/sellerPlan/check", null, { params: { productType: "STANDARD" } }),
-        pubApi.post("/api/v1/sellerPlan/check", null, { params: { productType: "YOGA_BOOKING" } }),
+        pubApi.post("/api/v1/sellerPlan/check", null, {
+          params: { productType: "STANDARD", planUserCode: selectedPlanCode },
+        }),
+        pubApi.post("/api/v1/sellerPlan/check", null, {
+          params: { productType: "YOGA_BOOKING", planUserCode: selectedPlanCode },
+        }),
       ]);
       const entry = (res, type) => {
         const gate = res?.data || {};
@@ -185,7 +189,12 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
     }
 
     try {
-      const res = await pubApi.post("/api/v1/sellerPlan/check");
+      // The verdict is asked about the plan the seller is looking at, so the
+      // message and the remaining count belong to that row, not to whichever
+      // plan an account-wide gate would have picked.
+      const res = await pubApi.post("/api/v1/sellerPlan/check", null, {
+        params: { planUserCode: selectedPlanCode },
+      });
       const data = res.data || {};
       if (!data.allowed) {
         // The server explains the block in English; prefer the localized text
@@ -231,7 +240,9 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
     // and is about to create a booking calendar is stopped with an explanation
     // instead of a bare 403 from the environment call.
     try {
-      const gate = await pubApi.post("/api/v1/sellerPlan/check", null, { params: { productType } });
+      const gate = await pubApi.post("/api/v1/sellerPlan/check", null, {
+        params: { productType, planUserCode: selectedPlan?.planUserCode },
+      });
       if (gate.data && gate.data.allowed === false) {
         // Shown as an error on THIS step: a refusal the seller cannot see is
         // worse than a refusal, because nothing tells them what to fix.
@@ -304,6 +315,9 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
         sellerRequest,
         startAt: fromInputValue(windowStart)?.getTime() ?? null,
         endAt: fromInputValue(windowEnd)?.getTime() ?? null,
+        // The plan picked in step 1 pays for this link, and its slot comes
+        // back to exactly this plan when the link ends.
+        planUserCode: selectedPlan?.planUserCode || null,
       };
 
       if (hasProductData) {
@@ -411,6 +425,10 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
                       <Divider orientation="vertical" flexItem />
                       <Typography variant="body2" color="text.secondary">
                         {t("sellerGenerate.remaining")}: {plan.remaining}
+                      </Typography>
+                      <Divider orientation="vertical" flexItem />
+                      <Typography variant="caption" color="text.secondary">
+                        {t("sellerGenerate.validFrom")}: {plan.activeDate || "-"}
                       </Typography>
                       <Divider orientation="vertical" flexItem />
                       <Typography variant="caption" color="text.secondary">

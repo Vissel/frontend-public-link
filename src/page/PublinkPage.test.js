@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import i18n from "../i18n";
 import { pubApi } from "../api";
 import PublinkPage from "./PublinkPage";
@@ -27,7 +27,35 @@ jest.mock("../AuthContext", () => ({
 jest.mock("../components/comment/CommentSection", () => () => null);
 jest.mock("../components/EnvironmentTransferCard", () => () => null);
 jest.mock("../components/ShareLinkQrButton", () => () => null);
-jest.mock("../form/SaleWindowEditDialog", () => () => null);
+
+let mockWindowDialogProps = null;
+jest.mock("../form/SaleWindowEditDialog", () => (props) => {
+    mockWindowDialogProps = props;
+    return null;
+});
+
+// Stand-in for the calendar: exposes the copy-week trigger and the week the
+// page wants the calendar to focus after the extension.
+jest.mock("../components/YogaSection", () => (props) => (
+    <div>
+        <span data-testid="focus-week">{props.focusWeekStart}</span>
+        {props.onCopyWeekToNextWeek && (
+            <button
+                type="button"
+                onClick={() => props.onCopyWeekToNextWeek({
+                    endAt: "2026-12-10T23:59",
+                    sourceStart: "2026-11-27",
+                    sourceEnd: "2026-12-03",
+                    targetStart: "2026-12-04",
+                    targetEnd: "2026-12-10",
+                    classCount: 9,
+                })}
+            >
+                copy-week
+            </button>
+        )}
+    </div>
+));
 
 const saleSpace = (overrides = {}) => ({
     reqUuid: "uuid-1",
@@ -122,5 +150,64 @@ describe("PublinkPage product title editing", () => {
         expect(
             screen.queryByRole("button", { name: "Edit product title" })
         ).not.toBeInTheDocument();
+    });
+});
+
+describe("PublinkPage yoga copy week", () => {
+    it("turns the yoga copy-week action into the prefilled window confirmation", async () => {
+        mockRole = "SELLER";
+        stubApi(saleSpace({ productType: "YOGA_BOOKING", isSellerView: true }));
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: "copy-week" }));
+
+        expect(mockWindowDialogProps.copyWeek).toEqual({
+            endAt: "2026-12-10T23:59",
+            sourceStart: "2026-11-27",
+            sourceEnd: "2026-12-03",
+            targetStart: "2026-12-04",
+            targetEnd: "2026-12-10",
+            classCount: 9,
+        });
+        expect(mockWindowDialogProps.suggestedEndValue).toBe("2026-12-10T23:59");
+
+        await act(async () => {
+            mockWindowDialogProps.onSaved();
+        });
+
+        expect(await screen.findByText(
+            "Sale extended. Next week's classes are now bookable."
+        )).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByTestId("focus-week"))
+            .toHaveTextContent("2026-12-04"));
+    });
+});
+
+describe("PublinkPage header product picture", () => {
+    it("shows the first product picture in the header", async () => {
+        stubApi(saleSpace({
+            listProduct: [
+                {
+                    productId: 7,
+                    productName: "Cha bo Hue",
+                    amount: 10,
+                    unit: "VND",
+                    price: 1000,
+                    total_amount: 0,
+                    listPicProMap: [{ data: "data:image/png;base64,AAA", title: "cover" }],
+                },
+            ],
+        }));
+        renderPage();
+
+        expect(await screen.findByAltText("Cha bo Hue")).toBeInTheDocument();
+    });
+
+    it("renders no header picture when the product has none", async () => {
+        stubApi(saleSpace());
+        renderPage();
+
+        expect(await screen.findByText("Cha bo Hue")).toBeInTheDocument();
+        expect(screen.queryByAltText("Cha bo Hue")).toBeNull();
     });
 });

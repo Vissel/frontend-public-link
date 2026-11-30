@@ -89,7 +89,7 @@ const schedulesFromCourt = (court) => ISO_WEEKDAYS.map((_, index) => {
  * One badminton sale page: a date-scoped grid of time frames by court, the
  * player's bank-transfer flow, and seller court/booking management.
  */
-const BadmintonSection = ({ token, transferInfo }) => {
+const BadmintonSection = ({ token, transferInfo, adminMode }) => {
     const { t } = useTranslation();
     const { isAuthenticated } = useAuth();
     const location = useLocation();
@@ -125,7 +125,12 @@ const BadmintonSection = ({ token, transferInfo }) => {
     const [bookingsLoading, setBookingsLoading] = useState(false);
     const [bookingActionCode, setBookingActionCode] = useState("");
 
-    const sellerView = Boolean(data?.sellerView);
+    // The admin console opens this section for any environment: the management
+    // half then talks to the admin mirror of the seller endpoints and the
+    // seller affordances are forced on, because the grid's own sellerView flag
+    // compares the link owner with the signed-in caller.
+    const sellerBase = adminMode ? "/admin/v1/badminton" : SELLER;
+    const sellerView = adminMode || Boolean(data?.sellerView);
     const returnTo = `${location.pathname}${location.search}`;
     const loginHref = `/login?next=${encodeURIComponent(returnTo)}`;
     const registerHref = `/register?next=${encodeURIComponent(returnTo)}`;
@@ -216,7 +221,7 @@ const BadmintonSection = ({ token, transferInfo }) => {
     const loadCourts = useCallback(async () => {
         setCourtsLoading(true);
         try {
-            const response = await pubApi.post(`${SELLER}/courts`, { token });
+            const response = await pubApi.post(`${sellerBase}/courts`, { token });
             setCourts(response.data || []);
         } catch (err) {
             console.error("Badminton courts load failed", err);
@@ -224,12 +229,12 @@ const BadmintonSection = ({ token, transferInfo }) => {
         } finally {
             setCourtsLoading(false);
         }
-    }, [t, token]);
+    }, [t, token, sellerBase]);
 
     const loadSellerBookings = useCallback(async () => {
         setBookingsLoading(true);
         try {
-            const response = await pubApi.post(`${SELLER}/bookings`, { token, date });
+            const response = await pubApi.post(`${sellerBase}/bookings`, { token, date });
             setSellerBookings(response.data || []);
         } catch (err) {
             console.error("Badminton bookings load failed", err);
@@ -237,7 +242,7 @@ const BadmintonSection = ({ token, transferInfo }) => {
         } finally {
             setBookingsLoading(false);
         }
-    }, [date, t, token]);
+    }, [date, t, token, sellerBase]);
 
     const openCourts = async () => {
         setCourtsOpen(true);
@@ -279,7 +284,7 @@ const BadmintonSection = ({ token, transferInfo }) => {
         setCourtBusy(true);
         setError("");
         try {
-            await pubApi.post(`${SELLER}/courts/save`, {
+            await pubApi.post(`${sellerBase}/courts/save`, {
                 token,
                 courtCode: courtDraft.courtCode || undefined,
                 courtName: courtDraft.courtName.trim(),
@@ -306,7 +311,7 @@ const BadmintonSection = ({ token, transferInfo }) => {
         setCourtBusy(true);
         setError("");
         try {
-            await pubApi.post(`${SELLER}/courts/delete`, { token, courtCode: court.courtCode });
+            await pubApi.post(`${sellerBase}/courts/delete`, { token, courtCode: court.courtCode });
             setNotice(t("badminton.success.courtDeleted"));
             await loadCourts();
             await loadGrid();
@@ -404,7 +409,7 @@ const BadmintonSection = ({ token, transferInfo }) => {
         setBookingActionCode(bookingCode);
         setError("");
         try {
-            await pubApi.post(`${SELLER}/bookings/${decision}`, { token, bookingCode });
+            await pubApi.post(`${sellerBase}/bookings/${decision}`, { token, bookingCode });
             setNotice(decision === "confirm"
                 ? t("badminton.success.sellerConfirmed")
                 : t("badminton.success.sellerRejected"));

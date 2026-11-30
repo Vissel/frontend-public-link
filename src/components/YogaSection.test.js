@@ -3,7 +3,7 @@ import i18n from "../i18n";
 import { pubApi } from "../api";
 import YogaSection from "./YogaSection";
 import PickerProvider from "./PickerProvider";
-import { isoWeekday, todayIso } from "../util/yoga";
+import { isoWeekday, todayIso, addDays, displayDate } from "../util/yoga";
 
 jest.mock("../api", () => ({
     __esModule: true,
@@ -44,10 +44,10 @@ const occurrence = (overrides = {}) => ({
 const scrollCalls = [];
 const originalScrollTo = Element.prototype.scrollTo;
 
-const stubCalendar = (items, buyerPlan = null) => {
+const stubCalendar = (items, buyerPlan = null, sellerView = false) => {
     pubApi.post.mockImplementation((url) => {
         if (url.endsWith("/calendar")) {
-            return Promise.resolve({ data: { items, sellerView: false, buyerPlan } });
+            return Promise.resolve({ data: { items, sellerView, buyerPlan } });
         }
         if (url.endsWith("/classes")) {
             return Promise.resolve({ data: { items: [] } });
@@ -140,6 +140,103 @@ describe("YogaSection calendar viewport", () => {
         await waitFor(() => expect(screen.queryByRole("button", { name: "Book" })).toBeNull());
 
         expect(scrollCalls.length).toBe(openingCalls);
+    });
+
+    it("stops at the sale end instead of walking into weeks the server clips", async () => {
+        // The rolling window starts three days before today, so a sale that
+        // ended four days ago leaves only weeks the calendar can never fill.
+        const saleEnd = addDays(todayIso(), -4);
+        stubCalendar([]);
+        render(<PickerProvider><YogaSection token="t" saleEndedAt={`${saleEnd} 23:38:00`} /></PickerProvider>);
+
+        expect(await screen.findByText(
+            `This sale ended on ${displayDate(saleEnd)}.`
+        )).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Next week" })).toBeDisabled();
+        expect(screen.queryByRole("button", { name: "See next week" })).not.toBeInTheDocument();
+    });
+});
+
+describe("YogaSection copy week to next week", () => {
+    it("asks the page to extend the sale to the next week for all classes", async () => {
+        const onCopyWeekToNextWeek = jest.fn();
+        const today = todayIso();
+        stubCalendar([occurrence()], null, true);
+        render(
+            <PickerProvider>
+                <YogaSection
+                    token="t"
+                    saleEndedAt={`${today} 23:38:00`}
+                    onCopyWeekToNextWeek={onCopyWeekToNextWeek}
+                />
+            </PickerProvider>
+        );
+
+        fireEvent.click(await screen.findByRole("button", { name: "Copy this week to next week" }));
+
+        expect(onCopyWeekToNextWeek).toHaveBeenCalledWith({
+            endAt: `${addDays(today, 10)}T23:59`,
+            sourceStart: addDays(today, -3),
+            sourceEnd: addDays(today, 3),
+            targetStart: addDays(today, 4),
+            targetEnd: addDays(today, 10),
+            classCount: 1,
+        });
+    });
+
+    it("stays available once the sale covers next week, without shortening it", async () => {
+        const onCopyWeekToNextWeek = jest.fn();
+        const today = todayIso();
+        stubCalendar([occurrence()], null, true);
+        render(
+            <PickerProvider>
+                <YogaSection
+                    token="t"
+                    saleEndedAt={`${addDays(today, 30)} 23:38:00`}
+                    onCopyWeekToNextWeek={onCopyWeekToNextWeek}
+                />
+            </PickerProvider>
+        );
+
+        fireEvent.click(await screen.findByRole("button", { name: "Copy this week to next week" }));
+
+        // The target week is already inside the sale: no new end is proposed,
+        // so the confirmation step keeps the current one instead of shortening.
+        expect(onCopyWeekToNextWeek).toHaveBeenCalledWith({
+            endAt: "",
+            sourceStart: addDays(today, -3),
+            sourceEnd: addDays(today, 3),
+            targetStart: addDays(today, 4),
+            targetEnd: addDays(today, 10),
+            classCount: 1,
+        });
+    });
+
+    it("jumps to the week that was just made bookable", async () => {
+        const today = todayIso();
+        const targetStart = addDays(today, 4);
+        stubCalendar([occurrence()], null, true);
+        const { rerender } = render(
+            <PickerProvider>
+                <YogaSection token="t" saleEndedAt={`${today} 23:38:00`} focusWeekStart="" />
+            </PickerProvider>
+        );
+        await screen.findByText("Ball");
+
+        rerender(
+            <PickerProvider>
+                <YogaSection
+                    token="t"
+                    saleEndedAt={`${addDays(today, 10)} 23:59:00`}
+                    focusWeekStart={targetStart}
+                />
+            </PickerProvider>
+        );
+
+        await waitFor(() => {
+            const calendarCalls = pubApi.post.mock.calls.filter(([url]) => url.endsWith("/calendar"));
+            expect(calendarCalls[calendarCalls.length - 1][1].weekStart).toBe(targetStart);
+        });
     });
 });
 
@@ -247,5 +344,17 @@ describe("YogaSection copy class", () => {
         await screen.findByText("Class title is required.");
         expect(pubApi.post).not.toHaveBeenCalledWith(
             expect.stringContaining("/class/copy"), expect.anything());
+    });
+});
+
+describe("YogaSection range filter defaults", () => {
+    it("loads the prefilled week without waiting for the Filter click", async () => {
+        stubCalendar([occurrence()], null, true);
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+
+        await waitFor(() => {
+            const calls = pubApi.post.mock.calls.filter(([url]) => url.endsWith("/yoga/classes"));
+            expect(calls.length).toBeGreaterThan(0);
+        });
     });
 });

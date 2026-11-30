@@ -235,7 +235,7 @@ const SellerForm = ({ open, onClose, onSuccess, users = [] }) => {
       const environmentData = environmentResponse.data || {};
       const nextRecord = {
         createdAt: environmentData.createdAt || "",
-        createdBy: createdBy || "-",
+        createdBy: createdBy || "\u2014",
         envStatus: true,
         productName: productData.productName || "",
         publicLink: environmentData.urlString || "",

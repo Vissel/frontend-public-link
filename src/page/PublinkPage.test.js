@@ -183,6 +183,42 @@ describe("PublinkPage yoga copy week", () => {
     });
 });
 
+describe("PublinkPage admin seller view", () => {
+    const openWindowThroughCopyWeek = async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "copy-week" }));
+    };
+
+    it("edits the sale window through the admin route", async () => {
+        mockRole = "ADMIN";
+        stubApi(saleSpace({ productType: "YOGA_BOOKING", isSellerView: true }));
+        renderPage();
+
+        await openWindowThroughCopyWeek();
+
+        expect(mockWindowDialogProps.adminMode).toBe(true);
+    });
+
+    it("leaves the seller route to the owner of the page", async () => {
+        mockRole = "SELLER";
+        stubApi(saleSpace({ productType: "YOGA_BOOKING", isSellerView: true }));
+        renderPage();
+
+        await openWindowThroughCopyWeek();
+
+        expect(mockWindowDialogProps.adminMode).toBe(false);
+    });
+
+    it("shows the seller actions to an admin the server reports as the seller view", async () => {
+        mockRole = "ADMIN";
+        stubApi(saleSpace({ isSellerView: true }));
+        renderPage();
+
+        expect(await screen.findByRole("button", { name: "Share link" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Export Excel" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Edit Product" })).toBeInTheDocument();
+    });
+});
+
 describe("PublinkPage header product picture", () => {
     it("shows the first product picture in the header", async () => {
         stubApi(saleSpace({

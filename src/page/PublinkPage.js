@@ -345,8 +345,8 @@ const PublinkPage = () => {
                     to the space title. */}
                 <SectionBlock
                     title={`${t("publink.saleSpace")} ${saleSpace.sellerFullName || ""}${(isYoga || isBadminton) && saleSpace.listProduct?.[0]?.productName
-                            ? ` - ${saleSpace.listProduct[0].productName}`
-                            : ""
+                        ? ` - ${saleSpace.listProduct[0].productName}`
+                        : ""
                         }`}
                     description={
                         isSeller
@@ -763,9 +763,13 @@ const PublinkPage = () => {
             />
 
             {/* Sale window edit: opened by clicking any displayed closing time,
-                or by the yoga "copy this week to next week" action. */}
+                or by the yoga "copy this week to next week" action. An admin
+                edits through the admin route: the caller's own plan coverage
+                says nothing about the seller's, and the server caps the
+                extension against the owner's plan either way. */}
             <SaleWindowEditDialog
                 open={windowOpen}
+                adminMode={isAdmin}
                 environment={buildWindowEnvironment()}
                 suggestedEndValue={windowCopyWeek?.endAt}
                 copyWeek={windowCopyWeek}

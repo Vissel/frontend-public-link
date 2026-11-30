@@ -358,3 +358,49 @@ describe("YogaSection range filter defaults", () => {
         });
     });
 });
+
+describe("YogaSection buyer list", () => {
+    // The admin console forces the seller side of the calendar on, so the buyer
+    // list has to load through the public occurrence endpoint: the server
+    // accepts an admin caller there and answers with the same rows the owner
+    // gets.
+    const stubWithAttendees = (items) => {
+        pubApi.post.mockImplementation((url) => {
+            if (url.endsWith("/calendar")) {
+                return Promise.resolve({ data: { items, sellerView: false } });
+            }
+            if (url.endsWith("/classes")) {
+                return Promise.resolve({ data: { items: [] } });
+            }
+            if (url.endsWith("/attendees")) {
+                return Promise.resolve({
+                    data: [{
+                        bookingCode: "b-1",
+                        buyerName: "Mua",
+                        buyerUsername: "mua01",
+                        paymentMode: "PAY_AS_YOU_GO",
+                        paid: false,
+                        attended: false,
+                    }],
+                });
+            }
+            return Promise.resolve({ data: { data: {} } });
+        });
+        pubApi.get.mockResolvedValue({ data: [] });
+    };
+
+    it("lists the buyers of a class opened from the admin console", async () => {
+        stubWithAttendees([occurrence()]);
+        render(<PickerProvider><YogaSection token="t" adminMode /></PickerProvider>);
+
+        const [cell] = await screen.findAllByText("Ball");
+        fireEvent.click(cell);
+
+        await waitFor(() => expect(pubApi.post).toHaveBeenCalledWith(
+            expect.stringContaining("/yoga/attendees"),
+            expect.objectContaining({ token: "t", classCode: "c-ball" })
+        ));
+        expect(await screen.findByText("Mua")).toBeInTheDocument();
+        expect(screen.queryByText("Failed to load the buyer list.")).toBeNull();
+    });
+});

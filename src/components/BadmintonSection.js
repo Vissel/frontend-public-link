@@ -25,6 +25,7 @@ import {
 } from "@mui/material";
 import { Link as RouterLink, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import usePolling from "../hooks/usePolling";
 import { pubApi } from "../api";
 import { useAuth } from "../AuthContext";
 import CardWrapper from "./CardWrapper";
@@ -135,18 +136,22 @@ const BadmintonSection = ({ token, transferInfo, adminMode }) => {
     const loginHref = `/login?next=${encodeURIComponent(returnTo)}`;
     const registerHref = `/register?next=${encodeURIComponent(returnTo)}`;
 
-    const loadGrid = useCallback(async () => {
+    const loadGrid = useCallback(async (silent = false) => {
         if (!token) return;
-        setLoading(true);
-        setError("");
+        if (!silent) {
+            setLoading(true);
+            setError("");
+        }
         try {
             const response = await pubApi.post(`${PUBLIC}/grid`, { token, date });
             setData(response.data || null);
         } catch (err) {
             console.error("Badminton grid load failed", err);
-            setError(err?.response?.data?.errorMessage || t("badminton.errors.load"));
+            if (!silent) {
+                setError(err?.response?.data?.errorMessage || t("badminton.errors.load"));
+            }
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     }, [date, t, token]);
 
@@ -155,11 +160,10 @@ const BadmintonSection = ({ token, transferInfo, adminMode }) => {
     }, [loadGrid]);
 
     const hasOpenBooking = (data?.myBookings || []).some((booking) => OPEN_STATUSES.includes(booking.status));
-    useEffect(() => {
-        if (!hasOpenBooking) return undefined;
-        const interval = setInterval(loadGrid, POLL_INTERVAL_MS);
-        return () => clearInterval(interval);
-    }, [hasOpenBooking, loadGrid]);
+    // A buyer waits for the seller's confirmation, so the grid polls only while
+    // one of their bookings is open. The seller console polls for new bookings
+    // separately below.
+    usePolling(() => loadGrid(true), POLL_INTERVAL_MS, hasOpenBooking && !sellerView);
 
     useEffect(() => {
         if (!activeBooking || !data?.myBookings) return;
@@ -231,18 +235,32 @@ const BadmintonSection = ({ token, transferInfo, adminMode }) => {
         }
     }, [t, token, sellerBase]);
 
-    const loadSellerBookings = useCallback(async () => {
-        setBookingsLoading(true);
+    const loadSellerBookings = useCallback(async (silent = false) => {
+        if (!silent) setBookingsLoading(true);
         try {
             const response = await pubApi.post(`${sellerBase}/bookings`, { token, date });
             setSellerBookings(response.data || []);
         } catch (err) {
             console.error("Badminton bookings load failed", err);
-            setError(err?.response?.data?.errorMessage || t("badminton.errors.loadBookings"));
+            if (!silent) {
+                setError(err?.response?.data?.errorMessage || t("badminton.errors.loadBookings"));
+            }
         } finally {
-            setBookingsLoading(false);
+            if (!silent) setBookingsLoading(false);
         }
     }, [date, t, token, sellerBase]);
+
+    // New bookings appear on the seller grid/counts and in the open bookings
+    // dialog without a manual reload. Polling pauses in a hidden tab and runs
+    // once on return (hooks/usePolling).
+    usePolling(
+        async () => {
+            await loadGrid(true);
+            if (bookingsOpen) await loadSellerBookings(true);
+        },
+        POLL_INTERVAL_MS,
+        sellerView
+    );
 
     const openCourts = async () => {
         setCourtsOpen(true);

@@ -425,13 +425,19 @@
         "description": "Mô tả",
         "quantity": "Số lượng",
         "priceForOne": "Giá cho một (VND)",
-        "productImages": "Hình ảnh sản phẩm",
-        "imagesNote": "Tải lên tối đa {{max}} hình ảnh (JPEG, PNG, WebP, tối đa 1 MB mỗi hình).",
-        "chooseImages": "Chọn hình ảnh",
+        "mediaTitle": "Hình ảnh và video sản phẩm",
+        "mediaNote": "Tối đa 6 tệp đính kèm. Hình ảnh: JPEG, PNG, WebP hoặc GIF, tối đa 1,5 MB mỗi hình. Video: MP4, WebM hoặc MOV, tối đa 5 MB, chỉ một video.",
+        "addImages": "Thêm hình ảnh",
+        "addVideo": "Thêm một video",
+        "removeMedia": "Xóa tệp đính kèm",
+        "imagePreview": "Hình sản phẩm {{index}}",
+        "videoPreview": "Video sản phẩm {{index}}",
         "errors": {
-            "maxImages": "Bạn có thể tải lên tối đa 6 hình ảnh.",
-            "fileType": "Chỉ cho phép hình ảnh JPEG, PNG và WebP.",
-            "fileSize": "Mỗi hình ảnh phải dưới 1 MB (vận chuyển base64)."
+            "maxMedia": "Bạn có thể tải lên tối đa {{max}} tệp đính kèm.",
+            "maxVideo": "Mỗi sản phẩm chỉ có thể đính kèm một video.",
+            "fileType": "Dùng hình ảnh JPEG, PNG, WebP hoặc GIF, hoặc video MP4, WebM hoặc MOV.",
+            "imageSize": "Mỗi hình ảnh phải có dung lượng tối đa 1,5 MB.",
+            "videoSize": "Video phải có dung lượng tối đa 5 MB."
         },
         "typeLabel": "Loại liên kết sản phẩm",
         "typeStandard": "Đặt hàng thường",
@@ -551,12 +557,12 @@
         "extendSuccess": "Liên kết xác thực đã được gia hạn thêm 15 phút."
     },
     "sellerHome": {
-        "title": "Trang chủ người bán",
+        "title": "Trang chủ",
         "subtitle": "Hồ sơ người bán và môi trường bán hàng của bạn.",
         "welcome": "Chào mừng,",
         "username": "Tên đăng nhập:",
         "email": "Email:",
-        "usePublicLink": "Sử dụng liên kết công khai được cung cấp để quản lý đơn hàng từ thiết bị di động hoặc máy tính.",
+        "usePublicLink": "Sử dụng liên kết công khai được cung cấp để chia sẻ, và quản lý đơn hàng từ thiết bị di động hoặc máy tính.",
         "planBanner": {
             "action": "Chọn gói",
             "NO_PLAN": "Bạn chưa có gói thanh toán. Hãy chọn một gói và bắt đầu bán hàng sau khi gói được kích hoạt.",
@@ -586,7 +592,8 @@
         "noEnvironments": "Không tìm thấy môi trường bán hàng nào. Liên hệ quản trị viên để thiết lập liên kết công khai của bạn.",
         "errors": {
             "unableToLoad": "Không thể tải thông tin người bán.",
-            "loadFailed": "Không thể tải dữ liệu người bán."
+            "loadFailed": "Không thể tải dữ liệu người bán.",
+            "linkInactive": "Liên kết sản phẩm này đã ngưng hoạt động và không thể truy cập."
         },
         "generateProductLink": "Tạo link sản phẩm",
         "generateSuccess": "Đã tạo link sản phẩm thành công.",
@@ -657,9 +664,9 @@
         "unit": "Đơn vị",
         "unitPlaceholder": "ví dụ: VND, kg, cái",
         "totalAvailable": "Tổng có sẵn",
-        "images": "Hình ảnh",
-        "imagesNote": "JPEG, PNG, WebP — tối đa 1 MB mỗi hình.",
-        "addImages": "Thêm hình ảnh",
+        "enlargeMedia": "Phóng to hình ảnh hoặc video sản phẩm",
+        "showMedia": "Hiển thị tệp đính kèm {{index}}",
+        "productVideo": "Video sản phẩm: {{title}}",
         "saveChanges": "Lưu thay đổi",
         "saving": "Đang lưu...",
         "errors": {
@@ -669,9 +676,9 @@
             "orderFailed": "Không thể đặt hàng. Vui lòng thử lại.",
             "productNameRequired": "Tên sản phẩm là bắt buộc.",
             "updateFailed": "Không thể cập nhật sản phẩm. Vui lòng thử lại.",
-            "maxImages": "Bạn có thể có tối đa 6 hình ảnh.",
-            "fileType": "Chỉ cho phép hình ảnh JPEG, PNG và WebP.",
-            "fileSize": "Mỗi hình ảnh phải dưới 1 MB."
+            "maxImages": "Bạn có thể có tối đa {{max}} tệp đính kèm.",
+            "fileType": "Chỉ cho phép hình ảnh và video sản phẩm được hỗ trợ.",
+            "fileSize": "Tệp đính kèm vượt quá giới hạn dung lượng."
         },
         "success": {
             "orderPlaced": "Đặt hàng thành công!",
@@ -1033,6 +1040,9 @@
         "subtitleStep1": "Chọn một gói thanh toán đang hoạt động của bạn. Mỗi gói cung cấp số link nhất định.",
         "noPlan": "Bạn chưa có gói thanh toán hoạt động. Vui lòng liên hệ quản trị để được hỗ trợ.",
         "quotaExhausted": "Không thể tạo. Gói thanh toán đã hết hạn hoặc đã hết chỗ. Vui lòng liên hệ quản trị qua chat hoặc mua thêm.",
+        "quotaRunning": "Không thể tạo. Gói này chỉ cho phép {{count}} link chạy đồng thời và tất cả chỗ đang bận. Hãy đóng một link đang chạy để giải phóng chỗ, hoặc mua thêm gói.",
+        "expired": "Không thể tạo. Gói đã chọn kết thúc vào {{date}}. Vui lòng liên hệ quản trị qua chat hoặc mua gói mới.",
+        "notStarted": "Không thể tạo. Gói đã chọn bắt đầu vào {{date}}. Hãy thử lại từ thời điểm đó hoặc liên hệ quản trị qua chat.",
         "remaining": "Còn lại",
         "unit": {
             "day": "ngày"

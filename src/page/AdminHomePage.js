@@ -433,7 +433,6 @@ const AdminHomePage = () => {
       <Stack spacing={3}>
         <SectionBlock
           title={t("adminHome.title")}
-          description={t("adminHome.subtitle")}
           action={
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
               <Button
@@ -469,9 +468,6 @@ const AdminHomePage = () => {
             <Alert severity="success">{successMessage}</Alert>
           )}
           {error && <Alert severity="error">{error}</Alert>}
-          <Typography variant="body2" color="text.secondary">
-            {t("adminHome.tableNote")}
-          </Typography>
         </SectionBlock>
 
         <CreatePlanForm

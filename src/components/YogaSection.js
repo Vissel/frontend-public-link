@@ -22,6 +22,7 @@ import {
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
+import usePolling from "../hooks/usePolling";
 import { pubApi } from "../api";
 import { useAuth } from "../AuthContext";
 import {
@@ -40,6 +41,7 @@ import dayjs from "dayjs";
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const YOGA = "/api/v1/publish/yoga";
 const SELLER = "/api/v1/yoga/seller";
+const SELLER_BOOKING_POLL_MS = 15000;
 // The grid shows a fixed 7-row window of hours that scrolls vertically through
 // all 24 hours and opens on the hours that actually hold classes; 7 day-columns
 // scroll horizontally.
@@ -116,18 +118,22 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     const noFutureWeeks = hasSaleEnd && nextWindowStart > saleEndIso;
     const windowAfterSale = hasSaleEnd && windowStart > saleEndIso;
 
-    const loadCalendar = useCallback(async () => {
+    const loadCalendar = useCallback(async (silent = false) => {
         if (!token) return;
-        setLoading(true);
-        setError("");
+        if (!silent) {
+            setLoading(true);
+            setError("");
+        }
         try {
             const res = await pubApi.post(`${YOGA}/calendar`, { token, weekStart: windowStart });
             setData(res.data);
         } catch (err) {
             console.error("Calendar load failed", err);
-            setError(err?.response?.data?.errorMessage || t("yoga.errors.load"));
+            if (!silent) {
+                setError(err?.response?.data?.errorMessage || t("yoga.errors.load"));
+            }
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     }, [token, windowStart, t]);
 
@@ -135,9 +141,9 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
         loadCalendar();
     }, [loadCalendar]);
 
-    const loadRange = async () => {
+    const loadRange = async (silent = false) => {
         if (!token || !range.from || !range.to) return;
-        setError("");
+        if (!silent) setError("");
         try {
             const res = await pubApi.post(`${YOGA}/classes`, {
                 token,
@@ -147,7 +153,9 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
             setRangeItems(res.data?.items || []);
         } catch (err) {
             console.error("Class list load failed", err);
-            setError(err?.response?.data?.errorMessage || t("yoga.errors.load"));
+            if (!silent) {
+                setError(err?.response?.data?.errorMessage || t("yoga.errors.load"));
+            }
         }
     };
 
@@ -161,6 +169,19 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
         loadRange();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [token, range.from, range.to]);
+
+    // The seller console keeps booking counts and the class list live without
+    // a manual reload. Silent refreshes leave the skeleton and any visible
+    // error alone; the grid's focus effect only reacts to a week change, so a
+    // poll never moves the viewport.
+    usePolling(
+        async () => {
+            await loadCalendar(true);
+            await loadRange(true);
+        },
+        SELLER_BOOKING_POLL_MS,
+        sellerView
+    );
 
     // grid cells: occurrences grouped by (dayOfWeek, hour)
     const cellMap = useMemo(() => {

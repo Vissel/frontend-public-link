@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -32,6 +32,7 @@ import { formatVND } from "../util/clipboard";
 
 const DEFAULT_ROWS_PER_PAGE = 10;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25, 50];
+const INACTIVE_LINK_ERROR_TIMEOUT_MS = 3000;
 
 const SellerHome = () => {
   const [username, setUsername] = useState("");
@@ -46,6 +47,8 @@ const SellerHome = () => {
   const [total, setTotal] = useState(0);
   const [openGenerate, setOpenGenerate] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
+  const [inactiveLinkNotice, setInactiveLinkNotice] = useState("");
+  const inactiveLinkTimerRef = useRef(null);
   const [refreshKey, setRefreshKey] = useState(0);
   // Environment whose sale window the seller is editing; null keeps the dialog shut.
   const [windowEnv, setWindowEnv] = useState(null);
@@ -54,6 +57,10 @@ const SellerHome = () => {
   const [planGate, setPlanGate] = useState(null);
   const frontendOrigin = window.location.origin;
   const { t } = useTranslation();
+
+  useEffect(() => () => {
+    if (inactiveLinkTimerRef.current) clearTimeout(inactiveLinkTimerRef.current);
+  }, []);
 
   const fallbackCopy = (text, onDone) => {
     const textArea = document.createElement("textarea");
@@ -70,6 +77,17 @@ const SellerHome = () => {
     } finally {
       document.body.removeChild(textArea);
     }
+  };
+
+  const showInactiveLinkError = () => {
+    if (inactiveLinkTimerRef.current) {
+      clearTimeout(inactiveLinkTimerRef.current);
+    }
+    setInactiveLinkNotice(t("sellerHome.errors.linkInactive"));
+    inactiveLinkTimerRef.current = setTimeout(() => {
+      setInactiveLinkNotice("");
+      inactiveLinkTimerRef.current = null;
+    }, INACTIVE_LINK_ERROR_TIMEOUT_MS);
   };
 
   const handleCopyLink = (key, value) => {
@@ -304,6 +322,15 @@ const SellerHome = () => {
     );
   }
 
+  const sellerDisplayName = sellerInfo?.fullName
+    || sellerInfo?.name
+    || sellerInfo?.username
+    || username
+    || "";
+  const homeTitle = sellerDisplayName
+    ? `${t("sellerHome.title")} - ${sellerDisplayName}`
+    : t("sellerHome.title");
+
   return (
     <PageContainer maxWidth="xl">
       <Stack spacing={3}>
@@ -327,8 +354,7 @@ const SellerHome = () => {
           </Alert>
         )}
         <SectionBlock
-          title={t("sellerHome.title")}
-          description={t("sellerHome.subtitle")}
+          title={homeTitle}
           action={
             <Button
               variant="contained"
@@ -342,16 +368,10 @@ const SellerHome = () => {
           }
         >
           <Stack spacing={2}>
-            {sellerInfo && (
+            {/* {sellerInfo && (
               <Stack spacing={1}>
-                <Typography variant="h5">
-                  {t("sellerHome.welcome")}
-                  {" "}{sellerInfo.name || sellerInfo.username || username}
-                </Typography>
+
                 <Stack direction="row" spacing={2} flexWrap="wrap">
-                  <Typography variant="body2" color="text.secondary">
-                    {t("sellerHome.username")} {sellerInfo.username}
-                  </Typography>
                   {sellerInfo.email && (
                     <Typography variant="body2" color="text.secondary">
                       {t("sellerHome.email")} {sellerInfo.email}
@@ -369,12 +389,7 @@ const SellerHome = () => {
                   )}
                 </Stack>
               </Stack>
-            )}
-            {!sellerInfo && username && (
-              <Typography variant="h5">
-                {t("sellerHome.welcome")} {username}
-              </Typography>
-            )}
+            )} */}
             <Typography variant="body1" color="text.secondary">
               {t("sellerHome.usePublicLink")}
             </Typography>
@@ -428,7 +443,7 @@ const SellerHome = () => {
         {(saleEnvs.length > 0 || total > 0) && (
           <SectionBlock
             title={t("sellerHome.saleEnvironments")}
-            description={t("sellerHome.saleEnvironmentsDesc")}
+            // description={t("sellerHome.saleEnvironmentsDesc")}
           >
             <Stack
               direction={{ xs: "column", sm: "row" }}
@@ -463,16 +478,21 @@ const SellerHome = () => {
                 ).length}
               </Typography>
             </Stack>
+            {inactiveLinkNotice && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                {inactiveLinkNotice}
+              </Alert>
+            )}
             <TableContainer sx={{ overflowX: "auto" }}>
               <Table size="small" sx={{ minWidth: 1200 }}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>{t("sellerHome.requestUuid")}</TableCell>
+                    {/* <TableCell>{t("sellerHome.requestUuid")}</TableCell> */}
                     <TableCell>{t("sellerHome.productName")}</TableCell>
                     <TableCell>{t("sellerHome.link")}</TableCell>
                     <TableCell>{t("sellerHome.status")}</TableCell>
                     <TableCell>{t("sellerHome.createdAt")}</TableCell>
-                    <TableCell>{t("sellerHome.endedAt")}</TableCell>
+                    {/* <TableCell>{t("sellerHome.endedAt")}</TableCell> */}
                     <TableCell>{t("sellerHome.plannedStartedAt")}</TableCell>
                     <TableCell>{t("sellerHome.plannedEndedAt")}</TableCell>
                     <TableCell>{t("sellerHome.orderNumTotal")}</TableCell>
@@ -493,17 +513,21 @@ const SellerHome = () => {
                           key={uuid || idx}
                           hover
                           onClick={() => {
+                            if (!env.envStatus) {
+                              showInactiveLinkError();
+                              return;
+                            }
                             if (env.publicLink) {
                               navigate(env.publicLink);
                             }
                           }}
                           sx={{ cursor: env.publicLink ? "pointer" : "default" }}
                         >
-                          <TableCell>
+                          {/* <TableCell>
                             {/* A real button, not a bare <a>: an anchor without
                                 href is unreachable by keyboard and its hit area
                                 on a phone is only the four characters. */}
-                            {last4 ? (
+                          {/* {last4 ? (
                               <Button
                                 size="small"
                                 variant="outlined"
@@ -519,14 +543,31 @@ const SellerHome = () => {
                                   : last4}
                               </Button>
                             ) : "\u2014"}
-                          </TableCell>
-                          <TableCell onClick={(event) => event.stopPropagation()}>
-                            <ProductTitleEditor
-                              productId={env.productId}
-                              productName={env.productName}
-                              onSave={handleSaveProductTitle}
-                              onSaved={(productName) => applySavedProductTitle(env.productId, productName)}
-                            />
+                          </TableCell>  */}
+                          <TableCell>
+                            <Link
+                              href={env.envStatus ? addHostToHref(env.publicLink) : undefined}
+                              rel="noopener noreferrer"
+                              underline="hover"
+                              title={env.envStatus
+                                ? `Open ${addHostToHref(env.publicLink)}`
+                                : t("sellerHome.errors.linkInactive")}
+                              onClick={(e) => {
+                                if (!env.envStatus) {
+                                  e.preventDefault();
+                                  return;
+                                }
+                                e.stopPropagation();
+                              }}
+                            >
+                              <ProductTitleEditor
+                                productId={env.productId}
+                                productName={env.productName}
+                                onSave={handleSaveProductTitle}
+                                onSaved={(productName) => applySavedProductTitle(env.productId, productName)}
+                                disabled={!env.envStatus}
+                              />
+                            </Link>
                           </TableCell>
                           <TableCell
                             sx={{
@@ -541,16 +582,6 @@ const SellerHome = () => {
                                 spacing={1}
                                 alignItems="center"
                               >
-                                <Link
-                                  href={addHostToHref(env.publicLink)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  underline="hover"
-                                  title={`Open ${addHostToHref(env.publicLink)}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  Link
-                                </Link>
                                 <Button
                                   size="small"
                                   variant="outlined"
@@ -584,7 +615,7 @@ const SellerHome = () => {
                             />
                           </TableCell>
                           <TableCell>{env.createdAt || "\u2014"}</TableCell>
-                          <TableCell>{env.endedAt || "\u2014"}</TableCell>
+                          {/* <TableCell>{env.endedAt || "\u2014"}</TableCell> */}
                           <TableCell>{env.plannedStartedAt || "\u2014"}</TableCell>
                           <TableCell>{env.plannedEndedAt || "\u2014"}</TableCell>
                           <TableCell>

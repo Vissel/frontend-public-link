@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
     Alert,
     Box,
     Button,
     Card,
-    CardContent,
     Chip,
     CircularProgress,
     Grid,
@@ -25,11 +24,15 @@ import BadmintonSection from "../components/BadmintonSection";
 import EnvironmentTransferCard from "../components/EnvironmentTransferCard";
 import ShareLinkQrButton from "../components/ShareLinkQrButton";
 import ProductTitleEditor from "../components/ProductTitleEditor";
+import ProductGallery from "../components/ProductGallery";
 import SaleWindowEditDialog from "../form/SaleWindowEditDialog";
 import ProductEditDialog from "../form/ProductEditDialog";
 import OrdersManageTable from "../components/OrdersManageTable";
 import { useTranslation } from "react-i18next";
 import { getExportLocale } from "../i18n/exportLocale";
+import usePolling from "../hooks/usePolling";
+
+const SELLER_ORDER_POLL_MS = 15000;
 
 const PublinkPage = () => {
     const location = useLocation();
@@ -106,6 +109,14 @@ const PublinkPage = () => {
             };
 
             const response = await pubApi.post("/api/v1/publish/order", orderRequest);
+            // Older deployments return a failed Result with HTTP 200; the body
+            // carries the refusal, so never treat 200 alone as success.
+            if (response.data && response.data.success === false) {
+                setError(
+                    response.data.errorMessage || t("publink.errors.orderFailed")
+                );
+                return;
+            }
             if (response.status === 200) {
                 setOrderSuccess(t("publink.success.orderPlaced"));
                 setBuyerName("");
@@ -119,21 +130,41 @@ const PublinkPage = () => {
             }
         } catch (err) {
             console.error("Order failed:", err);
+            const errData = err?.response?.data;
             setError(
-                err?.response?.data?.message || t("publink.errors.orderFailed")
+                (typeof errData === "string" && errData) ||
+                errData?.errorMessage ||
+                errData?.message ||
+                t("publink.errors.orderFailed")
             );
         } finally {
             setSubmitting(false);
         }
     };
 
-    const refreshSaleSpace = async () => {
+    const refreshSaleSpace = useCallback(async () => {
         const refreshResponse = await pubApi.post("/api/v1/publish/publink", {}, {
             params: { token },
         });
         setSaleSpace(refreshResponse.data);
         return refreshResponse.data;
-    };
+    }, [token]);
+
+    // New orders arrive while the seller keeps the page open. Poll only the
+    // standard sale space: yoga and badminton booking consoles refresh their
+    // own data, so they must not double the request rate. A hidden tab stops
+    // polling and refreshes once on return (see hooks/usePolling).
+    const isStandardSpace = Boolean(saleSpace)
+        && saleSpace.productType !== "YOGA_BOOKING"
+        && saleSpace.productType !== "BADMINTON_COURT";
+    const isManagingView = Boolean(saleSpace)
+        && (Boolean(saleSpace.isSellerView)
+            || String(userRole || "").toLowerCase() === "admin");
+    usePolling(
+        refreshSaleSpace,
+        SELLER_ORDER_POLL_MS,
+        isStandardSpace && isManagingView
+    );
 
     const fallbackCopy = (text, onDone) => {
         const textArea = document.createElement("textarea");
@@ -299,10 +330,11 @@ const PublinkPage = () => {
     const isScheduled = Boolean(saleSpace.notStartedYet);
     const isYoga = saleSpace.productType === "YOGA_BOOKING";
     const isBadminton = saleSpace.productType === "BADMINTON_COURT";
-    // Header artwork: the first picture of the displayed product, whatever the
-    // product type. It fills the middle slot of the header at the same width
-    // as the transfer card and never adds height of its own.
-    const firstProductPic = saleSpace.listProduct?.[0]?.listPicProMap?.[0] || null;
+    // Header artwork stays an image even when the product gallery starts with
+    // a video; a video element cannot be rendered as the header's <img>.
+    const firstProductPic = saleSpace.listProduct?.[0]?.listPicProMap?.find(
+        (pic) => pic.mediaType !== "VIDEO" && !String(pic.data || "").startsWith("data:video/")
+    ) || null;
     // Only the seller edits the window, and only while it runs: the server
     // refuses a sale that is already closed, and an admin has no role for the
     // seller-only endpoint anyway.
@@ -551,101 +583,114 @@ const PublinkPage = () => {
                                 : t("publink.productsBuyerDesc")
                         }
                     >
-                        <Grid container spacing={2}>
-                            {saleSpace.listProduct.map((product, idx) => (
-                                <Grid size={{ xs: 12, sm: 6, md: 4 }} key={idx}>
+                        <Stack spacing={2.5}>
+                            {saleSpace.listProduct.map((product, idx) => {
+                                const productTitle = product.productName || `${t("publink.products")} ${idx + 1}`;
+                                return (
                                     <Card
+                                        key={product.productId || idx}
                                         variant="outlined"
                                         sx={{
-                                            height: "100%",
-                                            display: "flex",
-                                            flexDirection: "column",
+                                            overflow: "hidden",
+                                            borderRadius: 3,
+                                            boxShadow: "0 8px 28px rgba(15, 23, 42, 0.06)",
                                         }}
                                     >
-                                        <CardContent sx={{ flexGrow: 1 }}>
-                                            {product.listPicProMap && product.listPicProMap.length > 0 && (
-                                                <Stack direction="row" spacing={1} sx={{ mb: 1, flexWrap: "wrap" }}>
-                                                    {product.listPicProMap.map((pic, i) => (
-                                                        <Box
-                                                            key={i}
-                                                            component="img"
-                                                            src={pic.data || pic.link}
-                                                            alt={pic.title || ""}
+                                        <Grid container>
+                                            {product.listPicProMap?.length > 0 && (
+                                                <Grid size={{ xs: 12, md: 5 }}>
+                                                    <Box sx={{ p: { xs: 1.5, sm: 2 }, height: "100%", bgcolor: "background.default" }}>
+                                                        <ProductGallery
+                                                            media={product.listPicProMap}
+                                                            title={productTitle}
+                                                        />
+                                                    </Box>
+                                                </Grid>
+                                            )}
+                                            <Grid size={{ xs: 12, md: product.listPicProMap?.length > 0 ? 7 : 12 }}>
+                                                <Stack spacing={2} sx={{ p: { xs: 2.5, sm: 3.5 }, height: "100%" }}>
+                                                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                                                        {canEditWindow && saleSpace.plannedEndedAt && (
+                                                            <CountdownChip
+                                                                targetDate={saleSpace.plannedEndedAt}
+                                                                onClick={() => openWindowEditor()}
+                                                                title={t("publink.editTimeHint")}
+                                                            />
+                                                        )}
+                                                        {product.price != null && (
+                                                            <Chip
+                                                                label={`${product.price.toLocaleString()} ${product.unit || "VND"}`}
+                                                                color="primary"
+                                                                variant="tonal"
+                                                                onClick={() => { }}
+                                                                clickable={false}
+                                                                sx={{ fontWeight: 700 }}
+                                                            />
+                                                        )}
+                                                    </Stack>
+                                                    {canEditTitle ? (
+                                                        <ProductTitleEditor
+                                                            productId={product.productId}
+                                                            productName={productTitle}
+                                                            onSave={handleSaveProductTitle}
+                                                            onSaved={handleProductTitleSaved}
+                                                            titleSx={{ fontWeight: 800, lineHeight: 1.25 }}
+                                                            titleVariant="h5"
+                                                        />
+                                                    ) : (
+                                                        <Typography variant="h5" fontWeight={800} sx={{ lineHeight: 1.25 }}>
+                                                            {productTitle}
+                                                        </Typography>
+                                                    )}
+                                                    {product.description && (
+                                                        <Typography
+                                                            variant="body1"
+                                                            color="text.secondary"
+                                                            sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                                                        >
+                                                            {product.description}
+                                                        </Typography>
+                                                    )}
+                                                    {(product.total_amount > 0 || product.amount > 0) && (
+                                                        <Stack
+                                                            direction={{ xs: "column", sm: "row" }}
+                                                            spacing={{ xs: 1, sm: 3 }}
                                                             sx={{
-                                                                width: 60,
-                                                                height: 60,
-                                                                objectFit: "cover",
-                                                                borderRadius: 1,
-                                                                border: "1px solid",
+                                                                pt: 1.5,
+                                                                borderTop: "1px solid",
                                                                 borderColor: "divider",
                                                             }}
-                                                        />
-                                                    ))}
+                                                        >
+                                                            {product.total_amount > 0 && (
+                                                                <Typography variant="body2" color="text.secondary">
+                                                                    {t("publink.totalAmount")} <strong>{product.total_amount}</strong>
+                                                                </Typography>
+                                                            )}
+                                                            {product.total_amount > 0 && (
+                                                                <Typography variant="body2" color="text.secondary">
+                                                                    {t("publink.availableAmount")} <strong>{saleSpace.availableAmount}</strong>
+                                                                </Typography>
+                                                            )}
+                                                        </Stack>
+                                                    )}
+                                                    {isSeller && (
+                                                        <Box sx={{ pt: 1 }}>
+                                                            <Button
+                                                                variant="outlined"
+                                                                onClick={() => handleOpenEdit(product)}
+                                                                sx={{ borderRadius: 2 }}
+                                                            >
+                                                                {t("publink.editProduct")}
+                                                            </Button>
+                                                        </Box>
+                                                    )}
                                                 </Stack>
-                                            )}
-                                            {/* The closing time sits with the images and is
-                                                the entry point of the window editor. */}
-                                            {canEditWindow && saleSpace.plannedEndedAt && (
-                                                <Stack direction="row" sx={{ mb: 1 }}>
-                                                    <CountdownChip
-                                                        targetDate={saleSpace.plannedEndedAt}
-                                                        onClick={() => openWindowEditor()}
-                                                        title={t("publink.editTimeHint")}
-                                                    />
-                                                </Stack>
-                                            )}
-                                            {canEditTitle ? (
-                                                <ProductTitleEditor
-                                                    productId={product.productId}
-                                                    productName={
-                                                        product.productName || `${t("publink.products")} ${idx + 1}`
-                                                    }
-                                                    onSave={handleSaveProductTitle}
-                                                    onSaved={handleProductTitleSaved}
-                                                    titleSx={{ fontWeight: 700 }}
-                                                    titleVariant="subtitle1"
-                                                />
-                                            ) : (
-                                                <Typography variant="subtitle1" fontWeight="bold">
-                                                    {product.productName || `${t("publink.products")} ${idx + 1}`}
-                                                </Typography>
-                                            )}
-                                            <Stack spacing={0.5} sx={{ mt: 1 }}>
-                                                {product.price != null && (
-                                                    <Typography variant="body2" color="text.secondary">
-                                                        {t("publink.price")} {product.price.toLocaleString()}{" "}
-                                                        {product.unit || "VND"}
-                                                    </Typography>
-                                                )}
-                                                {product.total_amount > 0 && (
-                                                    <Typography variant="body2" color="text.secondary">
-                                                        {t("publink.totalAmount")} {product.total_amount}
-                                                    </Typography>
-                                                )}
-                                                {product.total_amount > 0 && (
-                                                    <Typography variant="body2" color="text.secondary">
-                                                        {t("publink.availableAmount")} {saleSpace.availableAmount}
-                                                    </Typography>
-                                                )}
-                                            </Stack>
-                                        </CardContent>
-                                        {isSeller && (
-                                            <Box sx={{ px: 2, pb: 1.5 }}>
-                                                <Button
-                                                    size="small"
-                                                    variant="outlined"
-                                                    fullWidth
-                                                    onClick={() => handleOpenEdit(product)}
-                                                    sx={{ borderRadius: 2 }}
-                                                >
-                                                    {t("publink.editProduct")}
-                                                </Button>
-                                            </Box>
-                                        )}
+                                            </Grid>
+                                        </Grid>
                                     </Card>
-                                </Grid>
-                            ))}
-                        </Grid>
+                                );
+                            })}
+                        </Stack>
                     </SectionBlock>
                 )}
 

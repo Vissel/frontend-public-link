@@ -31,8 +31,10 @@ import SaleWindowEditDialog from "../form/SaleWindowEditDialog";
 import AdminExtendPlanDialog from "../form/AdminExtendPlanDialog";
 import { getExportLocale } from "../i18n/exportLocale";
 import { useTranslation } from "react-i18next";
+import usePolling from "../hooks/usePolling";
 
 const contextPath = "/publiclink";
+const ADMIN_ORDER_POLL_MS = 15000;
 
 const EnvironmentDetailPage = () => {
     const [searchParams] = useSearchParams();
@@ -116,9 +118,9 @@ const EnvironmentDetailPage = () => {
         }
     };
 
-    const fetchDetail = async () => {
+    const fetchDetail = async (silent = false) => {
         try {
-            setError("");
+            if (!silent) setError("");
             const res = await api.get(
                 `${contextPath}/admin/v1/getEnvironmentDetail`,
                 { params: { requestUuid } }
@@ -126,9 +128,11 @@ const EnvironmentDetailPage = () => {
             setDetail(res.data);
         } catch (err) {
             console.error("Failed to fetch environment detail", err);
-            setError(t("environmentDetail.errors.fetchFailed"));
+            if (!silent) {
+                setError(t("environmentDetail.errors.fetchFailed"));
+            }
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     };
 
@@ -169,6 +173,15 @@ const EnvironmentDetailPage = () => {
     const isYoga = productType === "YOGA_BOOKING";
     const isBadminton = productType === "BADMINTON_COURT";
     const canEditWindow = saleSpace?.envState === "ACTIVE" && Boolean(saleSpace?.reqUuid);
+
+    // The admin console shows the same order table as the seller view; keep it
+    // live for standard environments. Yoga and badminton consoles refresh their
+    // own booking data, so they are intentionally excluded here.
+    usePolling(
+        () => fetchDetail(true),
+        ADMIN_ORDER_POLL_MS,
+        Boolean(detail) && !isYoga && !isBadminton
+    );
 
     const exportToExcel = async () => {
         if (!requestUuid) return;
@@ -439,9 +452,12 @@ const EnvironmentDetailPage = () => {
                             {detail.productPictures.map((pic, idx) => (
                                 <Grid size={{ xs: 6, sm: 4, md: 3 }} key={idx}>
                                     <Box
-                                        component="img"
+                                        component={pic.mediaType === "VIDEO" ? "video" : "img"}
                                         src={pic.data || pic.link}
                                         alt={pic.title || `product-img-${idx}`}
+                                        controls={pic.mediaType === "VIDEO"}
+                                        playsInline={pic.mediaType === "VIDEO"}
+                                        preload="metadata"
                                         sx={{
                                             width: "100%",
                                             aspectRatio: "1 / 1",

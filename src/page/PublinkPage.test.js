@@ -219,6 +219,60 @@ describe("PublinkPage admin seller view", () => {
     });
 });
 
+describe("PublinkPage standard product showcase", () => {
+    it("shows the saved description and a playable video attachment", async () => {
+        mockRole = "BUYER";
+        stubApi(saleSpace({
+            listProduct: [{
+                productId: 7,
+                productName: "Cha bo Hue",
+                description: "A rich slow-cooked broth with beef and herbs.",
+                amount: 10,
+                unit: "VND",
+                price: 1000,
+                total_amount: 10,
+                listPicProMap: [{
+                    data: "data:video/mp4;base64,AAA",
+                    title: "product-video",
+                    mediaType: "VIDEO",
+                }],
+            }],
+        }));
+        renderPage();
+
+        expect(await screen.findByText("A rich slow-cooked broth with beef and herbs.")).toBeInTheDocument();
+        expect(screen.getByLabelText("Product video: Cha bo Hue")).toHaveAttribute("controls");
+        expect(screen.queryByAltText("Cha bo Hue")).not.toBeInTheDocument();
+    });
+});
+
+describe("PublinkPage order placement", () => {
+    it("shows the server refusal instead of pretending the order succeeded", async () => {
+        mockRole = "BUYER";
+        const payload = saleSpace({ availableAmount: 10 });
+        pubApi.post.mockImplementation((url) => {
+            if (url.endsWith("/api/v1/publish/order")) {
+                return Promise.resolve({
+                    data: { success: false, errorMessage: "No products available" },
+                });
+            }
+            if (url.endsWith("/api/v1/publish/publink")) {
+                return Promise.resolve({ data: payload });
+            }
+            return Promise.resolve({ data: {} });
+        });
+        renderPage();
+
+        expect(await screen.findByRole("heading", { name: "Place an Order" })).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText(/Your Name/), {
+            target: { value: "Buyer" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Place Order" }));
+
+        expect(await screen.findByText("No products available")).toBeInTheDocument();
+    });
+});
+
 describe("PublinkPage header product picture", () => {
     it("shows the first product picture in the header", async () => {
         stubApi(saleSpace({

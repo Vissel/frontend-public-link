@@ -65,6 +65,25 @@ describe("ProductTitleEditor", () => {
         expect(onSave).not.toHaveBeenCalled();
     });
 
+    it("renders an inert title and lets the row handle the click when editing is disabled", () => {
+        const rowClick = jest.fn();
+        render(
+            <div onClick={rowClick}>
+                <ProductTitleEditor
+                    productId={7}
+                    productName="Inactive title"
+                    onSave={jest.fn()}
+                    disabled
+                />
+            </div>
+        );
+
+        fireEvent.click(screen.getByText("Inactive title"));
+
+        expect(rowClick).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole("button", { name: "Edit product title" })).not.toBeInTheDocument();
+    });
+
     it("renders a plain title without an edit control when no product ID exists", () => {
         render(<ProductTitleEditor productName="Legacy title" onSave={jest.fn()} />);
 

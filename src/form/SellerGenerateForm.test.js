@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import i18n from "../i18n";
 import { pubApi } from "../api";
 import PickerProvider from "../components/PickerProvider";
@@ -71,6 +71,8 @@ beforeAll(async () => {
 beforeEach(() => {
     jest.clearAllMocks();
     pubApi.get.mockResolvedValue({ data: { items: [PRODUCT_PLAN] } });
+    global.URL.createObjectURL = jest.fn(() => "blob:product-media");
+    global.URL.revokeObjectURL = jest.fn();
 });
 
 describe("SellerGenerateForm plan gate", () => {
@@ -122,9 +124,48 @@ describe("SellerGenerateForm plan gate", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Submit" }));
 
-        expect(await screen.findByText(/payment plan has ended or has no slot left/)).toBeInTheDocument();
+        expect(await screen.findByText(/every slot is currently occupied/)).toBeInTheDocument();
         const urls = pubApi.post.mock.calls.map((call) => call[0]);
         expect(urls).not.toContain("/api/generator/createSaleEnvironment");
+    });
+
+    it("sends the description and video data when creating a standard product", async () => {
+        pubApi.post.mockImplementation((url) => {
+            if (url.includes("generateRequestId")) {
+                return Promise.resolve({ data: { requestUuid: "req-1" } });
+            }
+            if (url.includes("createSaleEnvironment")) {
+                return Promise.resolve({ data: { urlString: "/p/1" } });
+            }
+            return Promise.resolve({ data: allowedGate });
+        });
+
+        renderForm();
+        await goToStep2();
+        fireEvent.change(screen.getByLabelText("Product Name"), {
+            target: { value: "Cha bo Hue" },
+        });
+        fireEvent.change(screen.getByLabelText("Description"), {
+            target: { value: "Slow-cooked beef broth" },
+        });
+        const videoInput = screen.getByLabelText("Add one video");
+        fireEvent.change(videoInput, {
+            target: {
+                files: [new File(["video"], "clip.mp4", { type: "video/mp4" })],
+            },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+        await waitFor(() => expect(pubApi.post).toHaveBeenCalledWith(
+            "/api/generator/createSaleEnvironment",
+            expect.objectContaining({
+                productRequest: expect.objectContaining({
+                    productName: "Cha bo Hue",
+                    description: "Slow-cooked beef broth",
+                    images: ["data:video/mp4;base64,dmlkZW8="],
+                }),
+            })
+        ));
     });
 
     /**
@@ -155,5 +196,86 @@ describe("SellerGenerateForm plan gate", () => {
         expect(checkCalls.length).toBeGreaterThanOrEqual(2);
         checkCalls.forEach((call) =>
             expect(call[2]?.params).toEqual(expect.objectContaining({ planUserCode: "pu-1" })));
+    });
+
+    it("localizes the backend expired-plan reason instead of showing its English message", async () => {
+        const expiredGate = {
+            allowed: false,
+            reason: "EXPIRED",
+            message: "The selected plan ended on 2026-12-01 00:00:00. You cannot create more product links.",
+            endedDate: "2026-12-01 00:00:00",
+        };
+        pubApi.post.mockImplementation((url, _body, config) => {
+            if (url === "/api/v1/sellerPlan/check" && config?.params?.planUserCode) {
+                return Promise.resolve({ data: expiredGate });
+            }
+            return Promise.resolve({ data: allowedGate });
+        });
+
+        renderForm();
+        await screen.findByText("3,000 VND");
+        fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+        expect(await screen.findByText(
+            /The selected plan ended on 2026-12-01/
+        )).toBeInTheDocument();
+        expect(screen.queryByText(expiredGate.message)).not.toBeInTheDocument();
+    });
+
+    it("renders the expired-plan reason in Vietnamese", async () => {
+        await act(async () => {
+            await i18n.changeLanguage("vi");
+        });
+        try {
+            pubApi.post.mockImplementation((url, _body, config) => {
+                if (url === "/api/v1/sellerPlan/check" && config?.params?.planUserCode) {
+                    return Promise.resolve({
+                        data: {
+                            allowed: false,
+                            reason: "EXPIRED",
+                            message: "The selected plan ended on 2026-12-01 00:00:00.",
+                            endedDate: "2026-12-01 00:00:00",
+                        },
+                    });
+                }
+                return Promise.resolve({ data: allowedGate });
+            });
+
+            renderForm();
+            await screen.findByText("3,000 VND");
+            fireEvent.click(screen.getByRole("button", { name: "Tiếp theo" }));
+
+            expect(await screen.findByText(
+                /Gói đã chọn kết thúc vào 2026-12-01/
+            )).toBeInTheDocument();
+        } finally {
+            await act(async () => {
+                await i18n.changeLanguage("en");
+            });
+        }
+    });
+
+    it("localizes the backend not-started reason instead of showing its English message", async () => {
+        pubApi.post.mockImplementation((url, _body, config) => {
+            if (url === "/api/v1/sellerPlan/check" && config?.params?.planUserCode) {
+                return Promise.resolve({
+                    data: {
+                        allowed: false,
+                        reason: "NOT_STARTED",
+                        message: "The selected plan starts on 2026-12-05 08:00:00.",
+                        activeDate: "2026-12-05 08:00:00",
+                    },
+                });
+            }
+            return Promise.resolve({ data: allowedGate });
+        });
+
+        renderForm();
+        await screen.findByText("3,000 VND");
+        fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+        expect(await screen.findByText(
+            /The selected plan starts on 2026-12-05/
+        )).toBeInTheDocument();
     });
 });

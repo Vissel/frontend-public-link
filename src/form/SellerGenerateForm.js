@@ -18,6 +18,7 @@ import ProductForm from "./ProductForm";
 import SaleWindowFields from "./SaleWindowFields";
 import { useTranslation } from "react-i18next";
 import { groupColor, groupOfProductType, normalizeGroup } from "../util/planGroup";
+import { readFileAsBase64 } from "../util/productMedia";
 import {
   clampedDurationHours,
   effectiveLinkExpiry,
@@ -31,14 +32,6 @@ const formatVND = (value) => {
   if (!Number.isFinite(num)) return "-";
   return num.toLocaleString("en-US");
 };
-
-const readFileAsBase64 = (file) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error(`Failed to read file: ${file.name}`));
-    reader.readAsDataURL(file);
-  });
 
 /**
  * Seller "Generate Product Link" flow: choose one of the seller's ACTIVE
@@ -130,9 +123,14 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
     }
   };
 
+  const quotaRunningMessage = () => t("sellerGenerate.quotaRunning", {
+    count: selectedPlan?.envQuota ?? 1,
+  });
+
   /**
-   * The server explains a block in English only; the reasons this dialog
-   * knows get their localized text, everything else keeps the server wording.
+   * The backend gate is English-only. Its machine-readable reason is the
+   * contract the UI translates, while the response's own dates remain the
+   * authoritative values. Unknown reasons still fall back to the server text.
    */
   const gateMessage = (gate, productType) => {
     if (!gate || gate.allowed !== false) {
@@ -140,11 +138,22 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
     }
     if (gate.reason === "WRONG_GROUP") {
       return t("sellerGenerate.wrongGroup", {
-        group: t(`plans.group.${groupOfProductType(productType)}.label`),
+        group: productType
+          ? t(`plans.group.${groupOfProductType(productType)}.label`)
+          : t("plans.group.PRODUCT.label"),
       });
     }
     if (gate.reason === "QUOTA_EXHAUSTED") {
-      return t("sellerGenerate.quotaExhausted");
+      return quotaRunningMessage();
+    }
+    if (gate.reason === "NOT_STARTED") {
+      return t("sellerGenerate.notStarted", { date: gate.activeDate || "" });
+    }
+    if (gate.reason === "EXPIRED") {
+      return t("sellerGenerate.expired", { date: gate.endedDate || "" });
+    }
+    if (gate.reason === "NO_PLAN") {
+      return t("sellerGenerate.noPlan");
     }
     return gate.message || t("sellerGenerate.quotaExhausted");
   };
@@ -197,16 +206,7 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
       });
       const data = res.data || {};
       if (!data.allowed) {
-        // The server explains the block in English; prefer the localized text
-        // for the reason this dialog knows, and keep the server text for
-        // everything else.
-        const localizedNotice =
-          data.reason === "QUOTA_EXHAUSTED"
-            ? t("sellerGenerate.quotaExhausted")
-            : "";
-        setPlanNotice(
-          localizedNotice || data.message || t("sellerGenerate.quotaExhausted")
-        );
+        setPlanNotice(gateMessage(data, null) || t("sellerGenerate.quotaExhausted"));
         return;
       }
       setPlanGate(data);
@@ -308,7 +308,7 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
         productData.description ||
         productData.quantity ||
         productData.price ||
-        (productData.images && productData.images.length > 0);
+        (productData.media && productData.media.length > 0);
 
       const requestBody = {
         requestUuid,
@@ -321,9 +321,9 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
       };
 
       if (hasProductData) {
-        const imageUrls =
-          productData.images && productData.images.length > 0
-            ? await Promise.all(productData.images.map((file) => readFileAsBase64(file)))
+        const mediaData =
+          productData.media && productData.media.length > 0
+            ? await Promise.all(productData.media.map((item) => readFileAsBase64(item.file || item)))
             : [];
 
         requestBody.productRequest = {
@@ -331,7 +331,7 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
           description: productData.description || "",
           totalAmount: productData.quantity ? Number(productData.quantity) : 0,
           price: productData.price ? Number(productData.price) : 0,
-          images: imageUrls,
+          images: mediaData,
           productType: productData.productType || "STANDARD",
         };
       }

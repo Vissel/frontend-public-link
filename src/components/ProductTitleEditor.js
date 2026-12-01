@@ -35,7 +35,7 @@ const EditIcon = () => (
  * and the seller view of the product page. Only the title is submitted; the
  * parent owns the API call and row-state update.
  */
-const ProductTitleEditor = ({ productId, productName, onSave, onSaved, titleSx, titleVariant = "body2" }) => {
+const ProductTitleEditor = ({ productId, productName, onSave, onSaved, titleSx, titleVariant = "body2", disabled = false }) => {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const [draft, setDraft] = useState("");
@@ -76,7 +76,7 @@ const ProductTitleEditor = ({ productId, productName, onSave, onSaved, titleSx, 
         }
     };
 
-    if (productId == null) {
+    if (productId == null || disabled) {
         return (
             <Typography variant={titleVariant} noWrap title={productName || ""} sx={{ minWidth: 0, ...titleSx }}>
                 {productName || "\u2014"}

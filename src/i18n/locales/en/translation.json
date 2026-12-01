@@ -425,13 +425,19 @@
         "description": "Description",
         "quantity": "Quantity",
         "priceForOne": "Price for one (VND)",
-        "productImages": "Product Images",
-        "imagesNote": "Upload up to {{max}} images (JPEG, PNG, WebP, max 1 MB each).",
-        "chooseImages": "Choose images",
+        "mediaTitle": "Product media",
+        "mediaNote": "Up to 6 attachments total. Images: JPEG, PNG, WebP or GIF, max 1.5 MB each. Video: MP4, WebM or MOV, max 5 MB, one video only.",
+        "addImages": "Add images",
+        "addVideo": "Add one video",
+        "removeMedia": "Remove attachment",
+        "imagePreview": "Product image {{index}}",
+        "videoPreview": "Product video {{index}}",
         "errors": {
-            "maxImages": "You can upload up to 6 images total.",
-            "fileType": "Only JPEG, PNG, and WebP images are allowed.",
-            "fileSize": "Each image must be under 1 MB (base64 transport)."
+            "maxMedia": "You can upload up to {{max}} attachments total.",
+            "maxVideo": "Only one video can be attached to a product.",
+            "fileType": "Use JPEG, PNG, WebP or GIF images, or MP4, WebM or MOV video.",
+            "imageSize": "Each image must be 1.5 MB or smaller.",
+            "videoSize": "The video must be 5 MB or smaller."
         },
         "typeLabel": "Product link type",
         "typeStandard": "Standard order",
@@ -586,7 +592,8 @@
         "noEnvironments": "No sale environments found. Contact an administrator to set up your public link.",
         "errors": {
             "unableToLoad": "Unable to load seller information.",
-            "loadFailed": "Unable to load seller data."
+            "loadFailed": "Unable to load seller data.",
+            "linkInactive": "This product link is inactive and cannot be accessed."
         },
         "generateProductLink": "Generate product link",
         "generateSuccess": "Product link generated successfully.",
@@ -657,9 +664,9 @@
         "unit": "Unit",
         "unitPlaceholder": "e.g. VND, kg, pcs",
         "totalAvailable": "Total Available",
-        "images": "Images",
-        "imagesNote": "JPEG, PNG, WebP — max 1 MB each.",
-        "addImages": "Add images",
+        "enlargeMedia": "Enlarge product media",
+        "showMedia": "Show attachment {{index}}",
+        "productVideo": "Product video: {{title}}",
         "saveChanges": "Save Changes",
         "saving": "Saving...",
         "errors": {
@@ -669,9 +676,9 @@
             "orderFailed": "Failed to place order. Please try again.",
             "productNameRequired": "Product name is required.",
             "updateFailed": "Failed to update product. Please try again.",
-            "maxImages": "You can have up to {{max}} images total.",
-            "fileType": "Only JPEG, PNG, and WebP images are allowed.",
-            "fileSize": "Each image must be under 1 MB."
+            "maxImages": "You can have up to {{max}} attachments total.",
+            "fileType": "Only supported product images and videos are allowed.",
+            "fileSize": "The attachment exceeds its size limit."
         },
         "success": {
             "orderPlaced": "Order placed successfully!",
@@ -1033,6 +1040,9 @@
         "subtitleStep1": "Choose one of your active payment plans. Each plan grants a fixed number of product links.",
         "noPlan": "You have no active payment plan yet. Please contact admin to get support.",
         "quotaExhausted": "Unable to create. Your payment plan has ended or has no slot left. Please contact admin via chat or buy more.",
+        "quotaRunning": "Unable to create. This plan allows {{count}} running link(s) at a time, and every slot is currently occupied. Close a running link to free its slot, or buy another plan.",
+        "expired": "Unable to create. The selected plan ended on {{date}}. Please contact admin via chat or buy a new plan.",
+        "notStarted": "Unable to create. The selected plan starts on {{date}}. Please try again from that date, or contact admin via chat.",
         "remaining": "Remaining",
         "unit": {
             "day": "day(s)"

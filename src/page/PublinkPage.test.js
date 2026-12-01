@@ -4,6 +4,7 @@ import { pubApi } from "../api";
 import PublinkPage from "./PublinkPage";
 
 let mockRole = "ADMIN";
+let mockUsername = "micro01";
 
 jest.mock("../api", () => ({
     __esModule: true,
@@ -19,7 +20,7 @@ jest.mock("react-router-dom", () => ({
 }));
 
 jest.mock("../AuthContext", () => ({
-    useAuth: () => ({ userRole: mockRole }),
+    useAuth: () => ({ userRole: mockRole, username: mockUsername }),
 }));
 
 // The page around the title is covered by its own suites; this suite only needs
@@ -64,6 +65,7 @@ const saleSpace = (overrides = {}) => ({
     envState: "ACTIVE",
     productType: "STANDARD",
     sellerFullName: "Micro One",
+    sellerUsername: "micro01",
     listProduct: [
         {
             productId: 7,
@@ -109,6 +111,7 @@ beforeAll(async () => {
 beforeEach(() => {
     jest.clearAllMocks();
     mockRole = "ADMIN";
+    mockUsername = "micro01";
 });
 
 describe("PublinkPage product title editing", () => {
@@ -126,8 +129,9 @@ describe("PublinkPage product title editing", () => {
         );
     });
 
-    it("keeps the seller pencil when the token-owner flag is false", async () => {
+    it("keeps the pencil for the owning seller when the token-owner flag is false", async () => {
         mockRole = "SELLER";
+        mockUsername = "micro01";
         stubApi(saleSpace({ isSellerView: false }));
         renderPage();
 
@@ -138,6 +142,22 @@ describe("PublinkPage product title editing", () => {
                 productId: 7,
                 title: "New name",
             })
+        );
+    });
+
+    it("hides the pencil from another seller opening the link", async () => {
+        mockRole = "SELLER";
+        mockUsername = "micro02";
+        stubApi(saleSpace({ isSellerView: false }));
+        renderPage();
+
+        expect(await screen.findByText("Cha bo Hue")).toBeInTheDocument();
+        expect(
+            screen.queryByRole("button", { name: "Edit product title" })
+        ).not.toBeInTheDocument();
+        expect(pubApi.post).not.toHaveBeenCalledWith(
+            "/api/v1/seller/product/title",
+            expect.anything()
         );
     });
 

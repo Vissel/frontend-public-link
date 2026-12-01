@@ -43,7 +43,7 @@ const PublinkPage = () => {
     const [saleSpace, setSaleSpace] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const { userRole } = useAuth();
+    const { userRole, username } = useAuth();
     const { t } = useTranslation();
 
     // Order form state
@@ -71,6 +71,18 @@ const PublinkPage = () => {
     // Inline product-title rename (the same title-only API the lists use).
     const [titleNotice, setTitleNotice] = useState("");
     const [linkCopied, setLinkCopied] = useState(false);
+
+    const roleLower = String(userRole || "").toLowerCase();
+    const isAdmin = roleLower === "admin";
+    // A seller role is not ownership. The pencil may appear only when the
+    // server confirms the owner view or the signed-in username matches the
+    // username recorded on the link. Admins remain able to review/edit.
+    const isLinkOwnerSeller = (space) => Boolean(space?.isSellerView)
+        || (
+            roleLower === "seller"
+            && Boolean(space?.sellerUsername)
+            && String(username || "").trim() === String(space.sellerUsername).trim()
+        );
 
     useEffect(() => {
         if (!token) {
@@ -158,8 +170,7 @@ const PublinkPage = () => {
         && saleSpace.productType !== "YOGA_BOOKING"
         && saleSpace.productType !== "BADMINTON_COURT";
     const isManagingView = Boolean(saleSpace)
-        && (Boolean(saleSpace.isSellerView)
-            || String(userRole || "").toLowerCase() === "admin");
+        && (isLinkOwnerSeller(saleSpace) || isAdmin);
     usePolling(
         refreshSaleSpace,
         SELLER_ORDER_POLL_MS,
@@ -227,9 +238,7 @@ const PublinkPage = () => {
         // reviewing the environment, or by the seller while the token-claim
         // seller check fails; each role has its own title endpoint. Ownership is
         // enforced server-side either way.
-        const sellerCaller =
-            Boolean(saleSpace?.isSellerView) ||
-            String(userRole || "").toLowerCase() === "seller";
+        const sellerCaller = isLinkOwnerSeller(saleSpace);
         const path = sellerCaller
             ? "/api/v1/seller/product/title"
             : "/admin/v1/product/title";
@@ -314,13 +323,11 @@ const PublinkPage = () => {
     }
 
     const isSeller = Boolean(saleSpace.isSellerView);
-    const roleLower = String(userRole || "").toLowerCase();
-    const isAdmin = roleLower === "admin";
+    const isOwnerSeller = isLinkOwnerSeller(saleSpace);
     // The title pencil is for the seller who owns the link and for an admin
-    // reviewing it. A signed-in seller still gets it when the token-claim
-    // owner check reports false; the title API re-checks ownership and refuses
-    // a product that belongs to another seller.
-    const canEditTitle = isSeller || isAdmin || roleLower === "seller";
+    // reviewing it. Another seller opening the link is a buyer here, even
+    // though their account has the SELLER role.
+    const canEditTitle = isOwnerSeller || isAdmin;
     const canManageOrders = isSeller || isAdmin;
     const isEnvStateActive = saleSpace.envState === "ACTIVE";
     // A window that has not opened yet still reports ACTIVE - the row is only

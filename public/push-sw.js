@@ -33,65 +33,65 @@ const NOTIFICATION_ICON = "/img/logo-3.png";
    to the registration rather than to the script, so it survives the swap and
    nobody has to enable notifications again. */
 self.addEventListener("install", () => {
-  self.skipWaiting();
+    self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+    event.waitUntil(self.clients.claim());
 });
 
 self.addEventListener("push", (event) => {
-  let payload = {};
-  try {
-    payload = event.data ? event.data.json() : {};
-  } catch {
-    payload = {};
-  }
-  event.waitUntil(showIfNeeded(payload));
+    let payload = {};
+    try {
+        payload = event.data ? event.data.json() : {};
+    } catch {
+        payload = {};
+    }
+    event.waitUntil(showIfNeeded(payload));
 });
 
 async function showIfNeeded(payload) {
-  // chat-app does not send a kind yet; its payload is the only one carrying a
-  // conversationUuid, and treating an unrecognised payload as chat keeps the
-  // older, quieter behaviour rather than inventing a notification.
-  const kind = payload.kind || (payload.conversationUuid ? "chat" : "notification");
+    // chat-app does not send a kind yet; its payload is the only one carrying a
+    // conversationUuid, and treating an unrecognised payload as chat keeps the
+    // older, quieter behaviour rather than inventing a notification.
+    const kind = payload.kind || (payload.conversationUuid ? "chat" : "notification");
 
-  if (kind === "chat") {
-    const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const someoneIsLooking = clients.some(
-      (client) => client.focused || client.visibilityState === "visible",
-    );
-    if (someoneIsLooking) {
-      return;
+    if (kind === "chat") {
+        const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        const someoneIsLooking = clients.some(
+            (client) => client.focused || client.visibilityState === "visible",
+        );
+        if (someoneIsLooking) {
+            return;
+        }
+        const uuid = payload.conversationUuid || "unknown";
+        await self.registration.showNotification(payload.title || "Chat", {
+            body: payload.body || "",
+            icon: NOTIFICATION_ICON,
+            badge: NOTIFICATION_ICON,
+            tag: `chat-${uuid}`,
+            renotify: true,
+            data: { url: `${CHAT_PAGE}?c=${encodeURIComponent(uuid)}` },
+        });
+        return;
     }
-    const uuid = payload.conversationUuid || "unknown";
-    await self.registration.showNotification(payload.title || "Chat", {
-      body: payload.body || "",
-      icon: NOTIFICATION_ICON,
-      badge: NOTIFICATION_ICON,
-      tag: `chat-${uuid}`,
-      renotify: true,
-      data: { url: `${CHAT_PAGE}?c=${encodeURIComponent(uuid)}` },
-    });
-    return;
-  }
 
-  await self.registration.showNotification(payload.title || "Public Link", {
-    body: payload.body || "",
-    icon: NOTIFICATION_ICON,
-    badge: NOTIFICATION_ICON,
-    // One tag per notification: two different ones stack instead of the second
-    // swallowing the first. renotify stays off so a push-service retry replaces
-    // silently rather than alerting twice for the same row.
-    tag: payload.tag || "notification",
-    data: { url: payload.url || "/" },
-  });
+    await self.registration.showNotification(payload.title || "Public Link", {
+        body: payload.body || "",
+        icon: NOTIFICATION_ICON,
+        badge: NOTIFICATION_ICON,
+        // One tag per notification: two different ones stack instead of the second
+        // swallowing the first. renotify stays off so a push-service retry replaces
+        // silently rather than alerting twice for the same row.
+        tag: payload.tag || "notification",
+        data: { url: payload.url || "/" },
+    });
 }
 
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "/";
-  event.waitUntil(reveal(url));
+    event.notification.close();
+    const url = (event.notification.data && event.notification.data.url) || "/";
+    event.waitUntil(reveal(url));
 });
 
 /**
@@ -100,13 +100,13 @@ self.addEventListener("notificationclick", (event) => {
  * target up from the message below.
  */
 async function reveal(url) {
-  const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const path = String(url).split("?")[0];
-  const existing = clients.find((client) => client.url.includes(path)) || clients[0];
-  if (existing) {
-    await existing.focus();
-    existing.postMessage({ type: "app-navigate", url });
-    return;
-  }
-  await self.clients.openWindow(url);
+    const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const path = String(url).split("?")[0];
+    const existing = clients.find((client) => client.url.includes(path)) || clients[0];
+    if (existing) {
+        await existing.focus();
+        existing.postMessage({ type: "app-navigate", url });
+        return;
+    }
+    await self.clients.openWindow(url);
 }

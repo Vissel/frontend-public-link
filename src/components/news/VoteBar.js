@@ -1,8 +1,6 @@
 import React, { useState } from "react";
 import { Box } from "@mui/material";
-import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useAuth } from "../../AuthContext";
 import { votePost } from "../../api/newsApi";
 import { ArrowDownIcon, ArrowUpIcon } from "./NewsIcons";
 
@@ -15,14 +13,13 @@ import { ArrowDownIcon, ArrowUpIcon } from "./NewsIcons";
  * never waits on the network to feel responsive, and a failure rolls the
  * optimistic value back.
  *
- * A tap without a token is a dead end at the gateway, so anonymous viewers
- * are sent to the login page (with a return path) instead. Guidelines render
- * without this bar; the server refuses their votes too.
+ * Liking needs no account: an anonymous tap goes through and is remembered
+ * against this browser (see util/newsVoterId), so it toggles and comes back
+ * after a reload just like a signed-in vote does. Guidelines render without
+ * this bar; the server refuses their votes too.
  */
 const VoteBar = ({ post, onReconcile }) => {
     const { t } = useTranslation();
-    const { isAuthenticated } = useAuth();
-    const navigate = useNavigate();
     const [local, setLocal] = useState({
         score: post.score,
         myVote: post.myVote ?? null,
@@ -39,10 +36,6 @@ const VoteBar = ({ post, onReconcile }) => {
     };
 
     const cast = async (requested) => {
-        if (!isAuthenticated) {
-            navigate(`/login?next=${encodeURIComponent(window.location.pathname)}`);
-            return;
-        }
         const previous = local;
         const optimistic = plan(local.myVote, requested);
         setLocal(optimistic);

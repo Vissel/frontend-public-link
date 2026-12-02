@@ -759,6 +759,13 @@
             "CONFIRMED": "Confirmed",
             "PAID": "Paid",
             "REJECTED": "Rejected"
+        },
+        "push": {
+            "enable": "Turn on device notifications",
+            "disable": "Turn off device notifications",
+            "notConfigured": "Push is not configured on the server yet.",
+            "denied": "This browser is blocking notifications for the site. Allow them in the browser's site settings, then try again.",
+            "unsupported": "This browser cannot receive push notifications. On an iPhone or iPad, add the site to the Home Screen first and open it from there."
         }
     },
     "countdown": {
@@ -1656,7 +1663,7 @@
         "loadMore": "Load more",
         "deleted": "This post was deleted.",
         "edited": "edited",
-        "loginToPost": "Sign in to post, vote and comment.",
+        "loginToPost": "Sign in to post and comment. Reading and liking are open to everyone.",
         "create": "Create post",
         "share": "Share",
         "copied": "Link copied",

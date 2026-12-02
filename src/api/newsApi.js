@@ -1,28 +1,35 @@
 import { newsApi } from "./index";
 import config from "./config";
+import { newsVoterHeaders } from "../util/newsVoterId";
 
 /**
  * News service API.
  *
  * All calls go to the news-app service through the gateway's /news namespace
- * (see NEWS_CONTEXT_PATH in api/index.js). Feed/detail/image reads live under
- * /api/v1/public/** and are permit-all at the gateway, so an anonymous
- * visitor can browse the community exactly like a Reddit guest. Post/edit/
- * delete/vote writes live under /api/v1/posts/** and carry the JWT +
- * X-User-ID the axios interceptor attaches; the author is derived
- * server-side ONLY from that header, never from the body. Guideline
- * creation lives under /api/v1/admin/**, which the gateway restricts to the
- * admin authorities.
+ * (see NEWS_CONTEXT_PATH in api/index.js). Everything a visitor does without an
+ * account lives under /api/v1/public/** and is permit-all at the gateway: feed,
+ * detail, image reads, counting a share and voting. An anonymous browser is
+ * recognised by the X-Device-Id header attached below, which is what lets the
+ * server toggle its vote instead of counting every tap — the same header on the
+ * reads is what makes its own arrow show as already-selected after a reload.
+ *
+ * Only authoring needs an account: post/edit/delete live under
+ * /api/v1/posts/** and carry the JWT + X-User-ID the axios interceptor attaches;
+ * the author is derived server-side ONLY from that header, never from the body.
+ * Guideline creation lives under /api/v1/admin/**, which the gateway restricts to
+ * the admin authorities.
  */
 
 /** One feed page. sort is "new" | "top"; cursor is the previous nextCursor. */
 export const fetchFeed = ({ sort = "new", cursor, limit = 10 } = {}) =>
     newsApi.get("/api/v1/public/posts", {
         params: { sort, cursor: cursor || undefined, limit },
+        headers: newsVoterHeaders(),
     });
 
-/** One post with its images, comment count and (when signed in) myVote. */
-export const fetchPost = (uuid) => newsApi.get(`/api/v1/public/posts/${uuid}`);
+/** One post with its images, comment count and (for this viewer) myVote. */
+export const fetchPost = (uuid) =>
+    newsApi.get(`/api/v1/public/posts/${uuid}`, { headers: newsVoterHeaders() });
 
 /**
  * Creates a NEWS post. The body is a FormData (title + body + files); the
@@ -41,8 +48,13 @@ export const editPost = (uuid, { title, body }) =>
 /** Author-only soft delete. */
 export const deletePost = (uuid) => newsApi.delete(`/api/v1/posts/${uuid}`);
 
-/** One vote click: 1 up, -1 down, 0 clear. Returns the fresh tallies. */
-export const votePost = (uuid, vote) => newsApi.post(`/api/v1/posts/${uuid}/vote`, { vote });
+/**
+ * One vote click: 1 up, -1 down, 0 clear. Returns the fresh tallies.
+ * Public — no account needed — but keyed on the viewer, so the same tap twice
+ * clears it exactly like a signed-in one does.
+ */
+export const votePost = (uuid, vote) =>
+    newsApi.post(`/api/v1/public/posts/${uuid}/vote`, { vote }, { headers: newsVoterHeaders() });
 
 /** Counts one share click after the client copied the link. */
 export const sharePost = (uuid) => newsApi.post(`/api/v1/public/posts/${uuid}/share`);

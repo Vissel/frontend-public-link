@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { fetchAdminConversations } from "../api/chatApi";
 import { useAuth } from "../AuthContext";
 import { closeAdminStream, subscribeAdminStream } from "../util/chatStream";
-import { getPushState, registerChatServiceWorker } from "../util/push";
+import { getPushState, registerPushServiceWorker } from "../util/push";
 import { playChime } from "../util/sound";
 import { setUnreadTotal } from "../util/chatUnread";
 
@@ -115,7 +115,7 @@ const ChatNotifier = () => {
       return undefined;
     }
 
-    registerChatServiceWorker();
+    registerPushServiceWorker();
     seedUnread();
 
     const unsubscribe = subscribeAdminStream((event) => {
@@ -141,13 +141,15 @@ const ChatNotifier = () => {
   }, [active, applyConversation, handleGuestMessage, seedUnread]);
 
   // A click on a system notification lands here when the window already exists.
+  // The worker posts one generic "app-navigate" for every notification kind;
+  // this listener only acts on the ones pointing at the chat console.
   useEffect(() => {
     if (!active || !("serviceWorker" in navigator)) {
       return undefined;
     }
     const onMessage = (event) => {
       const data = event.data;
-      if (data && data.type === "chat-open" && data.url) {
+      if (data && data.type === "app-navigate" && data.url && String(data.url).startsWith(CHAT_ROUTE)) {
         navigate(`/${String(data.url).replace(/^\//, "")}`);
       }
     };

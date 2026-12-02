@@ -759,6 +759,13 @@
             "CONFIRMED": "Đã xác nhận",
             "PAID": "Đã thanh toán",
             "REJECTED": "Từ chối"
+        },
+        "push": {
+            "enable": "Bật thông báo trên thiết bị",
+            "disable": "Tắt thông báo trên thiết bị",
+            "notConfigured": "Máy chủ chưa cấu hình push.",
+            "denied": "Trình duyệt đang chặn thông báo của trang này. Vui lòng cho phép trong phần cài đặt trang rồi thử lại.",
+            "unsupported": "Trình duyệt này không nhận được thông báo push. Trên iPhone hoặc iPad, hãy thêm trang vào Màn hình chính rồi mở từ đó."
         }
     },
     "countdown": {
@@ -1656,7 +1663,7 @@
         "loadMore": "Xem thêm",
         "deleted": "Bài viết đã bị xóa.",
         "edited": "đã sửa",
-        "loginToPost": "Đăng nhập để đăng bài, bình chọn và bình luận.",
+        "loginToPost": "Đăng nhập để đăng bài và bình luận. Bạn vẫn có thể đọc và thích mà không cần tài khoản.",
         "create": "Đăng bài",
         "share": "Chia sẻ",
         "copied": "Đã sao chép liên kết",

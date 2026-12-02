@@ -77,8 +77,9 @@ function Header() {
   if (isAuthenticated && isAdmin) {
     navItems.push({ to: "/setup", label: t("header.setup"), variant: "text" });
   }
-  // The community news feed is public: signed-in or not, everyone reads,
-  // votes need an account, posting needs one too (enforced at the gateway).
+  // The community news feed is public: signed-in or not, everyone reads and
+  // votes. Only posting needs an account (enforced at the gateway), and the
+  // page says so in place instead of bouncing the visitor to the login form.
   navItems.push({
     to: "/news",
     label: t("header.news"),

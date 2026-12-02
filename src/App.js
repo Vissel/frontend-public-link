@@ -146,6 +146,19 @@ function App() {
           />
 
 
+          {/* Public community news feed and one post with its discussion.
+              Reads, votes and share counts are permit-all at the gateway, so
+              both routes stay outside every ProtectedRoute tree and a share
+              link works for anonymous visitors - only posting and commenting
+              need an account, and both pages say so in place. */}
+          <Route
+            path="/news"
+            element={
+              <Layout>
+                <NewsPage />
+              </Layout>
+            }
+          />
           <Route
             path="/news/:postUuid"
             element={
@@ -235,18 +248,6 @@ function App() {
               element={
                 <Layout>
                   <MorePlanPage />
-                </Layout>
-              }
-            />
-            {/* Public community news feed and one post with its discussion.
-              Reads are permit-all at the gateway, so both stay outside the
-              ProtectedRoute tree and the share link works for anonymous
-              visitors. */}
-            <Route
-              path="/news"
-              element={
-                <Layout>
-                  <NewsPage />
                 </Layout>
               }
             />

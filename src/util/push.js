@@ -1,14 +1,33 @@
-import { fetchVapidPublicKey, registerPushSubscription, removePushSubscription } from "../api/chatApi";
+import { pubApi } from "../api";
+import {
+  fetchVapidPublicKey as fetchChatVapidPublicKey,
+  registerPushSubscription as registerChatPush,
+  removePushSubscription as removeChatPush,
+} from "../api/chatApi";
 
 /**
- * Browser push wiring for the admin console.
+ * Browser push wiring.
+ *
+ * Two backends can push to this browser - publiclink-app for the notification
+ * bell, chat-app for guest messages - but a browser keeps exactly ONE push
+ * subscription per service worker registration, bound to the VAPID key it was
+ * created with. So this module subscribes once and then hands the same
+ * subscription to both services, which each keep their own row and fan out
+ * independently. If the two servers were configured with different key pairs
+ * only one of them could ever deliver, which is what the mismatch warning below
+ * is for.
  *
  * Everything here degrades quietly: an unsupported browser, a denied permission
  * or a server without VAPID keys simply means no background notification, while
- * the in-page sound and the console itself keep working.
+ * the in-page chime, the bell badge and the console itself keep working.
  */
 
-const SW_PATH = `${process.env.PUBLIC_URL || ""}/chat-sw.js`;
+const SW_PATH = `${process.env.PUBLIC_URL || ""}/push-sw.js`;
+
+const fetchNotificationVapidPublicKey = () => pubApi.get("/api/v1/seller/push/vapid-public-key");
+const registerNotificationPush = (payload) => pubApi.post("/api/v1/seller/push/subscribe", payload);
+const removeNotificationPush = (endpoint) =>
+  pubApi.post("/api/v1/seller/push/unsubscribe", { endpoint });
 
 /** VAPID keys are base64url; PushManager wants the raw bytes. */
 const urlBase64ToUint8Array = (base64String) => {
@@ -25,22 +44,31 @@ const urlBase64ToUint8Array = (base64String) => {
 export const isPushSupported = () =>
   typeof window !== "undefined" && "PushManager" in window && "serviceWorker" in navigator && "Notification" in window;
 
+/**
+ * Always calls register(), even when a registration already exists: registering
+ * the same scope with a new script URL is how the browser picks up a renamed or
+ * updated worker, and a getRegistration()-first shortcut would leave anybody
+ * who visited before the rename running the old script forever. The browser
+ * byte-compares the file, so this is a no-op when nothing changed.
+ */
 const getRegistration = async () => {
   if (!isPushSupported()) {
     return null;
   }
   try {
-    let registration = await navigator.serviceWorker.getRegistration();
-    if (!registration) {
-      registration = await navigator.serviceWorker.register(SW_PATH);
-    }
-    return registration;
+    return await navigator.serviceWorker.register(SW_PATH);
   } catch {
-    return null;
+    // An insecure origin (plain http on a LAN address) throws here; there is
+    // nothing to register and no push to be had.
+    try {
+      return await navigator.serviceWorker.getRegistration();
+    } catch {
+      return null;
+    }
   }
 };
 
-export const registerChatServiceWorker = getRegistration;
+export const registerPushServiceWorker = getRegistration;
 
 /** "subscribed" | "denied" | "unsupported" | "idle" */
 export const getPushState = async () => {
@@ -56,22 +84,43 @@ export const getPushState = async () => {
 };
 
 /**
+ * Reads the VAPID public key from whichever service has one. Both should carry
+ * the same pair; when they do not, the browser can only ever be addressed by the
+ * one whose key it subscribed with, so the mismatch is reported loudly.
+ */
+const resolveVapidKey = async () => {
+  const read = async (fetcher) => {
+    try {
+      const { data } = await fetcher();
+      return data?.configured && data.publicKey ? data.publicKey : null;
+    } catch {
+      return null;
+    }
+  };
+  const [notificationKey, chatKey] = await Promise.all([
+    read(fetchNotificationVapidPublicKey),
+    read(fetchChatVapidPublicKey),
+  ]);
+  if (notificationKey && chatKey && notificationKey !== chatKey) {
+    console.warn(
+      "publiclink-app and chat-app are configured with different VAPID keys; " +
+      "only one of them can deliver push to this browser.",
+    );
+  }
+  return notificationKey || chatKey;
+};
+
+/**
  * Asks for permission, subscribes the browser and hands the subscription to
- * chat-app. Returns a reason string when it could not switch push on, which the
- * console shows instead of a dead toggle.
+ * both backends. Returns a reason string when push could not be switched on at
+ * all, which the UI shows instead of a dead toggle.
  */
 export const enablePush = async () => {
   if (!isPushSupported()) {
     return { ok: false, reason: "unsupported" };
   }
-  let key = null;
-  try {
-    const { data } = await fetchVapidPublicKey();
-    if (!data?.configured || !data.publicKey) {
-      return { ok: false, reason: "notConfigured" };
-    }
-    key = data.publicKey;
-  } catch {
+  const key = await resolveVapidKey();
+  if (!key) {
     return { ok: false, reason: "notConfigured" };
   }
 
@@ -89,10 +138,16 @@ export const enablePush = async () => {
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(key),
     });
-    await registerPushSubscription(subscription.toJSON());
-    return { ok: true };
+    const json = subscription.toJSON();
+    // Each backend is independent: one being down or unconfigured must not
+    // switch off the channel the other one provides.
+    const results = await Promise.allSettled([registerNotificationPush(json), registerChatPush(json)]);
+    if (!results.some((result) => result.status === "fulfilled")) {
+      return { ok: false, reason: "unsupported" };
+    }
+    return { ok: true, partial: results.some((result) => result.status === "rejected") };
   } catch (error) {
-    console.warn("Chat push subscription failed", error);
+    console.warn("Push subscription failed", error);
     return { ok: false, reason: "unsupported" };
   }
 };
@@ -107,8 +162,8 @@ export const disablePush = async () => {
     return;
   }
   const json = subscription.toJSON();
-  // Tell the server first: a stale endpoint only ever answers 410 and makes
+  // Tell both servers first: a stale endpoint only ever answers 410 and makes
   // every later fan-out do useless work.
-  await removePushSubscription(json.endpoint).catch(() => { });
+  await Promise.allSettled([removeNotificationPush(json.endpoint), removeChatPush(json.endpoint)]);
   await subscription.unsubscribe().catch(() => { });
 };

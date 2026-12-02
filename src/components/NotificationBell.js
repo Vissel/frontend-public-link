@@ -20,16 +20,24 @@ import {
     Popover,
     Stack,
     SvgIcon,
+    Tooltip,
     Typography,
 } from "@mui/material";
 import { pubApi } from "../api";
 import { useAuth } from "../AuthContext";
 import useDelayedClose from "../hooks/useDelayedClose";
+import { disablePush, enablePush, getPushState } from "../util/push";
 import { useTranslation } from "react-i18next";
 
 const BellSvgIcon = (props) => (
     <SvgIcon {...props} viewBox="0 0 24 24">
         <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z" />
+    </SvgIcon>
+);
+
+const BellOffSvgIcon = (props) => (
+    <SvgIcon {...props} viewBox="0 0 24 24">
+        <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2zM4.27 3L3 4.27l3.18 3.18C5.45 8.29 5 9.58 5 11v5l-2 2v1h13.73l2 2L22 19.73 4.27 3z" />
     </SvgIcon>
 );
 
@@ -76,14 +84,51 @@ const InfoRow = ({ label, children }) => (
 );
 
 const NotificationBell = () => {
-    const { username } = useAuth();
+    const { username, userRole } = useAuth();
     const [unreadCount, setUnreadCount] = useState(0);
     const [anchorEl, setAnchorEl] = useState(null);
     const [previewItems, setPreviewItems] = useState([]);
     const [dialogOpen, setDialogOpen] = useState(false);
     const [selectedNotification, setSelectedNotification] = useState(null);
     const [actionState, setActionState] = useState({ busy: false, error: "", success: "" });
+    const [pushOn, setPushOn] = useState(false);
+    const [pushBusy, setPushBusy] = useState(false);
+    const [pushNotice, setPushNotice] = useState("");
     const { t } = useTranslation();
+
+    // Offered to administrators only: they are the ones who act on a payment
+    // confirmation or a plan activation from a phone, and the chat console has
+    // its own switch. The backend stays generic - fan-out follows the
+    // notification's recipient list, never this gate.
+    const isAdmin = String(userRole || "").toLowerCase() === "admin";
+
+    useEffect(() => {
+        if (!isAdmin) return;
+        let cancelled = false;
+        getPushState().then((state) => {
+            if (!cancelled) setPushOn(state === "subscribed");
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [isAdmin]);
+
+    const handlePushToggle = async () => {
+        setPushBusy(true);
+        try {
+            if (pushOn) {
+                await disablePush();
+                setPushOn(false);
+                setPushNotice("");
+                return;
+            }
+            const result = await enablePush();
+            setPushOn(Boolean(result.ok));
+            setPushNotice(result.ok ? "" : t(`notificationBell.push.${result.reason}`));
+        } finally {
+            setPushBusy(false);
+        }
+    };
 
     const fetchUnreadCount = useCallback(async () => {
         if (!username) return;
@@ -266,17 +311,45 @@ const NotificationBell = () => {
                         <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
                             {t("notificationBell.notifications")}
                         </Typography>
-                        {unreadCount > 0 && (
-                            <Link
-                                component="button"
-                                variant="caption"
-                                onClick={handleMarkAllAsRead}
-                                underline="hover"
-                            >
-                                {t("notificationBell.markAllAsRead")}
-                            </Link>
-                        )}
+                        <Stack direction="row" spacing={1} alignItems="center">
+                            {unreadCount > 0 && (
+                                <Link
+                                    component="button"
+                                    variant="caption"
+                                    onClick={handleMarkAllAsRead}
+                                    underline="hover"
+                                >
+                                    {t("notificationBell.markAllAsRead")}
+                                </Link>
+                            )}
+                            {isAdmin && (
+                                <Tooltip
+                                    title={pushOn
+                                        ? t("notificationBell.push.disable")
+                                        : t("notificationBell.push.enable")}
+                                >
+                                    <IconButton
+                                        size="small"
+                                        onClick={handlePushToggle}
+                                        disabled={pushBusy}
+                                        aria-label={pushOn
+                                            ? t("notificationBell.push.disable")
+                                            : t("notificationBell.push.enable")}
+                                    >
+                                        {pushOn
+                                            ? <BellSvgIcon fontSize="small" />
+                                            : <BellOffSvgIcon fontSize="small" />}
+                                    </IconButton>
+                                </Tooltip>
+                            )}
+                        </Stack>
                     </Stack>
+                    {/* Why the switch refused, instead of a bell that does nothing. */}
+                    {pushNotice ? (
+                        <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setPushNotice("")}>
+                            {pushNotice}
+                        </Alert>
+                    ) : null}
                 </Stack>
                 <Divider />
                 <List dense disablePadding>

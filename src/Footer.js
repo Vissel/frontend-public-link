@@ -38,7 +38,7 @@ function Footer() {
             </Link>
           </Typography>
           <Typography variant="caption" component="p" sx={{ m: 0, lineHeight: 1.2 }}>
-            version 2.2.2
+            version 2.2.3
           </Typography>
           {/* A plain mailto: opens the visitor's mail app directly - no
               target=_blank (new-tab mail links are dead ends in most browsers)

@@ -765,7 +765,8 @@
             "disable": "Tắt thông báo trên thiết bị",
             "notConfigured": "Máy chủ chưa cấu hình push.",
             "denied": "Trình duyệt đang chặn thông báo của trang này. Vui lòng cho phép trong phần cài đặt trang rồi thử lại.",
-            "unsupported": "Trình duyệt này không nhận được thông báo push. Trên iPhone hoặc iPad, hãy thêm trang vào Màn hình chính rồi mở từ đó."
+            "unsupported": "Trình duyệt này không nhận được thông báo push. Trên iPhone hoặc iPad, hãy thêm trang vào Màn hình chính rồi mở từ đó.",
+            "insecure": "Thông báo nền cần kết nối HTTPS. Trang này đang mở bằng HTTP nên trình duyệt chặn thông báo."
         }
     },
     "countdown": {
@@ -895,6 +896,7 @@
         "notifyDisable": "Tắt thông báo nền",
         "notifyDenied": "Thông báo đang bị chặn trong cài đặt trình duyệt cho trang này.",
         "notifyUnsupported": "Trình duyệt này không hỗ trợ thông báo nền.",
+        "notifyInsecure": "Thông báo nền cần kết nối HTTPS. Trang này đang mở bằng HTTP nên trình duyệt chặn thông báo.",
         "notifyNotConfigured": "Máy chủ chưa cấu hình push.",
         "status": {
             "ACTIVE": "Đang hoạt động",

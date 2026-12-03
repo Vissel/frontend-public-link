@@ -12,10 +12,13 @@ import {
  * bell, chat-app for guest messages - but a browser keeps exactly ONE push
  * subscription per service worker registration, bound to the VAPID key it was
  * created with. So this module subscribes once and then hands the same
- * subscription to both services, which each keep their own row and fan out
- * independently. If the two servers were configured with different key pairs
- * only one of them could ever deliver, which is what the mismatch warning below
- * is for.
+ * subscription to the backends the caller asked for, which each keep their own
+ * row and fan out independently.
+ *
+ * They are not symmetric. publiclink-app targets only the usernames a
+ * notification was addressed to, so every signed-in user may subscribe. chat-app
+ * fans out to every stored subscription, so only an administrator may, and
+ * `includeChat` is the caller's way of saying which it is.
  *
  * Everything here degrades quietly: an unsupported browser, a denied permission
  * or a server without VAPID keys simply means no background notification, while
@@ -40,6 +43,21 @@ const urlBase64ToUint8Array = (base64String) => {
   }
   return output;
 };
+
+/**
+ * Service workers - and therefore push - exist only in a secure context:
+ * https, or the http://localhost / 127.0.0.1 special case. On any other plain
+ * http origin the browser does not expose navigator.serviceWorker at all, so
+ * "PushManager" is not in window either and the support probe below fails. That
+ * is indistinguishable from an old browser unless it is checked first, which is
+ * how a LAN QA address ends up blamed on Safari, Firefox and Android Chrome at
+ * once.
+ *
+ * Treated as secure when the property is absent (older engines, jsdom) so the
+ * probe never invents a failure it cannot prove.
+ */
+const isSecureOrigin = () =>
+  typeof window === "undefined" || window.isSecureContext !== false;
 
 export const isPushSupported = () =>
   typeof window !== "undefined" && "PushManager" in window && "serviceWorker" in navigator && "Notification" in window;
@@ -84,11 +102,16 @@ export const getPushState = async () => {
 };
 
 /**
- * Reads the VAPID public key from whichever service has one. Both should carry
- * the same pair; when they do not, the browser can only ever be addressed by the
- * one whose key it subscribed with, so the mismatch is reported loudly.
+ * Reads the VAPID public key from the services this browser will actually
+ * register with.
+ * <p>
+ * Only an administrator's browser is handed to chat-app, so only an
+ * administrator needs chat-app's key. Asking for it on behalf of a seller would
+ * be pointless (the gateway refuses the registration) and, worse, would let
+ * chat-app's key win the fallback below and produce a subscription that
+ * publiclink-app cannot sign for.
  */
-const resolveVapidKey = async () => {
+const resolveVapidKey = async ({ includeChat }) => {
   const read = async (fetcher) => {
     try {
       const { data } = await fetcher();
@@ -97,6 +120,9 @@ const resolveVapidKey = async () => {
       return null;
     }
   };
+  if (!includeChat) {
+    return read(fetchNotificationVapidPublicKey);
+  }
   const [notificationKey, chatKey] = await Promise.all([
     read(fetchNotificationVapidPublicKey),
     read(fetchChatVapidPublicKey),
@@ -111,15 +137,25 @@ const resolveVapidKey = async () => {
 };
 
 /**
- * Asks for permission, subscribes the browser and hands the subscription to
- * both backends. Returns a reason string when push could not be switched on at
- * all, which the UI shows instead of a dead toggle.
+ * Asks for permission, subscribes the browser and hands the subscription to the
+ * backends that should hear about it. Returns a reason string when push could
+ * not be switched on at all, which the UI shows instead of a dead toggle.
+ *
+ * @param includeChat register with chat-app as well. Administrators only:
+ *   chat-app fans a guest message out to EVERY stored subscription without
+ *   filtering by recipient, so a seller's browser subscribed there would
+ *   receive other people's customer conversations. The gateway refuses that
+ *   registration for a non-admin token too, which is why asking for chat-app's
+ *   key for a seller would only produce a subscription nothing can sign for.
  */
-export const enablePush = async () => {
+export const enablePush = async ({ includeChat = false } = {}) => {
+  if (!isSecureOrigin()) {
+    return { ok: false, reason: "insecure" };
+  }
   if (!isPushSupported()) {
     return { ok: false, reason: "unsupported" };
   }
-  const key = await resolveVapidKey();
+  const key = await resolveVapidKey({ includeChat });
   if (!key) {
     return { ok: false, reason: "notConfigured" };
   }
@@ -141,7 +177,10 @@ export const enablePush = async () => {
     const json = subscription.toJSON();
     // Each backend is independent: one being down or unconfigured must not
     // switch off the channel the other one provides.
-    const results = await Promise.allSettled([registerNotificationPush(json), registerChatPush(json)]);
+    const registrations = includeChat
+      ? [registerNotificationPush(json), registerChatPush(json)]
+      : [registerNotificationPush(json)];
+    const results = await Promise.allSettled(registrations);
     if (!results.some((result) => result.status === "fulfilled")) {
       return { ok: false, reason: "unsupported" };
     }
@@ -163,7 +202,8 @@ export const disablePush = async () => {
   }
   const json = subscription.toJSON();
   // Tell both servers first: a stale endpoint only ever answers 410 and makes
-  // every later fan-out do useless work.
+  // every later fan-out do useless work. A non-admin gets 403 from chat-app and
+  // that rejection is expected, so it must not stop the local unsubscribe.
   await Promise.allSettled([removeNotificationPush(json.endpoint), removeChatPush(json.endpoint)]);
   await subscription.unsubscribe().catch(() => { });
 };

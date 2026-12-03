@@ -476,7 +476,7 @@ const AdminChatPage = () => {
                 setPushOn(false);
                 setNotice("");
             } else {
-                const result = await enablePush();
+                const result = await enablePush({ includeChat: true });
                 setPushOn(Boolean(result.ok));
                 if (!result.ok) {
                     setNotice(
@@ -484,7 +484,9 @@ const AdminChatPage = () => {
                             ? t("adminChat.notifyNotConfigured")
                             : result.reason === "denied"
                                 ? t("adminChat.notifyDenied")
-                                : t("adminChat.notifyUnsupported"),
+                                : result.reason === "insecure"
+                                    ? t("adminChat.notifyInsecure")
+                                    : t("adminChat.notifyUnsupported"),
                     );
                 } else {
                     setNotice("");

@@ -79,21 +79,18 @@ describe("NotificationBell push switch", () => {
         tracker.stop();
     });
 
-    it("is offered to administrators and hidden from sellers", async () => {
-        const { unmount } = render(<NotificationBell />);
-        await openPopover();
-        expect(
-            screen.getByRole("button", { name: "Turn on device notifications" }),
-        ).toBeInTheDocument();
-        unmount();
-
+    it("is offered to sellers, and registers only the bell for them", async () => {
+        // Sellers own "plan activated", booking and admin-message notifications,
+        // so they need the switch - but never a chat-app registration.
         mockRole = "seller";
+        mockEnablePush.mockResolvedValue({ ok: true, partial: false });
         render(<NotificationBell />);
         await openPopover();
-        expect(
-            screen.queryByRole("button", { name: "Turn on device notifications" }),
-        ).not.toBeInTheDocument();
-        expect(mockEnablePush).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole("button", { name: "Turn on device notifications" }));
+
+        await screen.findByRole("button", { name: "Turn off device notifications" });
+        expect(mockEnablePush).toHaveBeenCalledWith({ includeChat: false });
     });
 
     it("explains an unconfigured server instead of looking like a dead toggle", async () => {
@@ -123,6 +120,19 @@ describe("NotificationBell push switch", () => {
         await screen.findByText(/add the site to the Home Screen first/i);
     });
 
+    it("names HTTPS, not the browser, when the page is served over plain HTTP", async () => {
+        // The LAN QA address (http://192.168.x.x) is the most common way to land
+        // here: it is not a secure context, so every browser looks unsupported.
+        mockEnablePush.mockResolvedValue({ ok: false, reason: "insecure" });
+        render(<NotificationBell />);
+        await openPopover();
+
+        fireEvent.click(screen.getByRole("button", { name: "Turn on device notifications" }));
+
+        await screen.findByText(/need an HTTPS connection/i);
+        expect(screen.queryByText(/This browser cannot receive push notifications/i)).not.toBeInTheDocument();
+    });
+
     it("turns off a subscription that is already registered", async () => {
         mockGetPushState.mockResolvedValue("subscribed");
         mockDisablePush.mockResolvedValue(undefined);
@@ -139,7 +149,7 @@ describe("NotificationBell push switch", () => {
         tracker.stop();
     });
 
-    it("reflects a successful enable on the switch", async () => {
+    it("reflects a successful enable on the switch, and asks for chat as an admin", async () => {
         mockEnablePush.mockResolvedValue({ ok: true, partial: false });
         render(<NotificationBell />);
         await openPopover();
@@ -147,6 +157,7 @@ describe("NotificationBell push switch", () => {
         fireEvent.click(screen.getByRole("button", { name: "Turn on device notifications" }));
 
         await screen.findByRole("button", { name: "Turn off device notifications" });
+        expect(mockEnablePush).toHaveBeenCalledWith({ includeChat: true });
         expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 });

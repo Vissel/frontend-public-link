@@ -96,14 +96,13 @@ const NotificationBell = () => {
     const [pushNotice, setPushNotice] = useState("");
     const { t } = useTranslation();
 
-    // Offered to administrators only: they are the ones who act on a payment
-    // confirmation or a plan activation from a phone, and the chat console has
-    // its own switch. The backend stays generic - fan-out follows the
-    // notification's recipient list, never this gate.
+    // Bell notifications follow the recipient list, so every signed-in user may
+    // turn them on - sellers included, which is how "plan activated", booking
+    // updates and admin messages reach a closed tab. Chat is the exception: see
+    // includeChat below.
     const isAdmin = String(userRole || "").toLowerCase() === "admin";
 
     useEffect(() => {
-        if (!isAdmin) return;
         let cancelled = false;
         getPushState().then((state) => {
             if (!cancelled) setPushOn(state === "subscribed");
@@ -111,7 +110,7 @@ const NotificationBell = () => {
         return () => {
             cancelled = true;
         };
-    }, [isAdmin]);
+    }, []);
 
     const handlePushToggle = async () => {
         setPushBusy(true);
@@ -122,7 +121,10 @@ const NotificationBell = () => {
                 setPushNotice("");
                 return;
             }
-            const result = await enablePush();
+            // chat-app broadcasts a guest message to every stored subscription
+            // without filtering by recipient, so only an administrator's browser
+            // may be registered there. Bell notifications are unaffected.
+            const result = await enablePush({ includeChat: isAdmin });
             setPushOn(Boolean(result.ok));
             setPushNotice(result.ok ? "" : t(`notificationBell.push.${result.reason}`));
         } finally {
@@ -322,26 +324,24 @@ const NotificationBell = () => {
                                     {t("notificationBell.markAllAsRead")}
                                 </Link>
                             )}
-                            {isAdmin && (
-                                <Tooltip
-                                    title={pushOn
+                            <Tooltip
+                                title={pushOn
+                                    ? t("notificationBell.push.disable")
+                                    : t("notificationBell.push.enable")}
+                            >
+                                <IconButton
+                                    size="small"
+                                    onClick={handlePushToggle}
+                                    disabled={pushBusy}
+                                    aria-label={pushOn
                                         ? t("notificationBell.push.disable")
                                         : t("notificationBell.push.enable")}
                                 >
-                                    <IconButton
-                                        size="small"
-                                        onClick={handlePushToggle}
-                                        disabled={pushBusy}
-                                        aria-label={pushOn
-                                            ? t("notificationBell.push.disable")
-                                            : t("notificationBell.push.enable")}
-                                    >
-                                        {pushOn
-                                            ? <BellSvgIcon fontSize="small" />
-                                            : <BellOffSvgIcon fontSize="small" />}
-                                    </IconButton>
-                                </Tooltip>
-                            )}
+                                    {pushOn
+                                        ? <BellSvgIcon fontSize="small" />
+                                        : <BellOffSvgIcon fontSize="small" />}
+                                </IconButton>
+                            </Tooltip>
                         </Stack>
                     </Stack>
                     {/* Why the switch refused, instead of a bell that does nothing. */}

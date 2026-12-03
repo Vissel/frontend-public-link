@@ -85,6 +85,21 @@ beforeEach(() => {
 afterAll(removeBrowser);
 
 describe("enablePush", () => {
+    it("blames the origin, not the browser, when the page is not HTTPS", async () => {
+        // http://192.168.x.x is not a secure context, so the browser hides
+        // navigator.serviceWorker entirely - the support probe fails and the
+        // reason would wrongly read "unsupported" for every browser tested.
+        Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
+
+        await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "insecure" });
+        // Nothing must be touched: no key fetch, no permission prompt.
+        expect(mockPubGet).not.toHaveBeenCalled();
+        expect(window.Notification.requestPermission).not.toHaveBeenCalled();
+        expect(mockSubscribe).not.toHaveBeenCalled();
+
+        Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+    });
+
     it("reports unsupported when the browser has no PushManager", async () => {
         removeBrowser();
         await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "unsupported" });
@@ -116,7 +131,9 @@ describe("enablePush", () => {
         expect(mockSubscribe).not.toHaveBeenCalled();
     });
 
-    it("hands the one subscription to both backends", async () => {
+    it("registers only the bell backend for a non-admin by default", async () => {
+        // chat-app fans a guest message out to every subscription without
+        // filtering by recipient, so a seller's browser must never land there.
         await expect(push.enablePush()).resolves.toEqual({ ok: true, partial: false });
 
         expect(mockSubscribe).toHaveBeenCalledWith({
@@ -125,29 +142,49 @@ describe("enablePush", () => {
             applicationServerKey: expect.any(Uint8Array),
         });
         expect(mockPubPost).toHaveBeenCalledWith("/api/v1/seller/push/subscribe", SUBSCRIPTION);
-        expect(mockChatSubscribe).toHaveBeenCalledWith(SUBSCRIPTION);
+        expect(mockChatSubscribe).not.toHaveBeenCalled();
+        // chat-app's key is not even consulted: the gateway would refuse the
+        // registration, and its key must not win the fallback.
+        expect(mockChatVapid).not.toHaveBeenCalled();
     });
 
-    it("stays on when only one backend accepts the subscription", async () => {
-        // chat-app down or unconfigured must not switch off bell notifications.
-        mockChatSubscribe.mockRejectedValue(new Error("503"));
-
-        await expect(push.enablePush()).resolves.toEqual({ ok: true, partial: true });
-        expect(mockPubPost).toHaveBeenCalledWith("/api/v1/seller/push/subscribe", SUBSCRIPTION);
-    });
-
-    it("gives up when neither backend accepts the subscription", async () => {
+    it("fails when the bell backend refuses a non-admin", async () => {
+        // A seller has no other channel, so this must not be reported as on.
         mockPubPost.mockRejectedValue(new Error("500"));
-        mockChatSubscribe.mockRejectedValue(new Error("500"));
 
         await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "unsupported" });
     });
 
-    it("falls back to the chat key when only chat-app is configured", async () => {
+    it("hands the one subscription to both backends for an administrator", async () => {
+        await expect(push.enablePush({ includeChat: true }))
+            .resolves.toEqual({ ok: true, partial: false });
+
+        expect(mockPubPost).toHaveBeenCalledWith("/api/v1/seller/push/subscribe", SUBSCRIPTION);
+        expect(mockChatSubscribe).toHaveBeenCalledWith(SUBSCRIPTION);
+    });
+
+    it("stays on when only one backend accepts an administrator's subscription", async () => {
+        // chat-app down or unconfigured must not switch off bell notifications.
+        mockChatSubscribe.mockRejectedValue(new Error("503"));
+
+        await expect(push.enablePush({ includeChat: true }))
+            .resolves.toEqual({ ok: true, partial: true });
+        expect(mockPubPost).toHaveBeenCalledWith("/api/v1/seller/push/subscribe", SUBSCRIPTION);
+    });
+
+    it("gives up when neither backend accepts an administrator's subscription", async () => {
+        mockPubPost.mockRejectedValue(new Error("500"));
+        mockChatSubscribe.mockRejectedValue(new Error("500"));
+
+        await expect(push.enablePush({ includeChat: true }))
+            .resolves.toEqual({ ok: false, reason: "unsupported" });
+    });
+
+    it("falls back to the chat key for an administrator when only chat-app is configured", async () => {
         mockPubGet.mockResolvedValue({ data: { publicKey: "", configured: false } });
         mockChatVapid.mockResolvedValue(vapid("Y2hhdC1rZXk="));
 
-        const result = await push.enablePush();
+        const result = await push.enablePush({ includeChat: true });
         expect(result.ok).toBe(true);
         expect(mockSubscribe).toHaveBeenCalled();
     });
@@ -158,7 +195,7 @@ describe("enablePush", () => {
         mockChatVapid.mockResolvedValue(vapid("a2V5LXR3bw=="));
 
         // Only one of them can ever address this browser, so it must be loud.
-        await push.enablePush();
+        await push.enablePush({ includeChat: true });
         expect(warn).toHaveBeenCalledWith(expect.stringMatching(/different VAPID keys/));
         warn.mockRestore();
     });

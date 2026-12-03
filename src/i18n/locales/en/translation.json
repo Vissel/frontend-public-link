@@ -765,7 +765,8 @@
             "disable": "Turn off device notifications",
             "notConfigured": "Push is not configured on the server yet.",
             "denied": "This browser is blocking notifications for the site. Allow them in the browser's site settings, then try again.",
-            "unsupported": "This browser cannot receive push notifications. On an iPhone or iPad, add the site to the Home Screen first and open it from there."
+            "unsupported": "This browser cannot receive push notifications. On an iPhone or iPad, add the site to the Home Screen first and open it from there.",
+            "insecure": "Notifications need an HTTPS connection. This page is open over plain HTTP, so the browser blocks them."
         }
     },
     "countdown": {
@@ -895,6 +896,7 @@
         "notifyDisable": "Disable background notifications",
         "notifyDenied": "Notifications are blocked in the browser settings for this site.",
         "notifyUnsupported": "This browser cannot receive background notifications.",
+        "notifyInsecure": "Notifications need an HTTPS connection. This page is open over plain HTTP, so the browser blocks them.",
         "notifyNotConfigured": "Push is not configured on the server yet.",
         "status": {
             "ACTIVE": "Active",

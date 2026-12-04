@@ -348,7 +348,7 @@ const AdminUsersPage = () => {
                           color={account.active === false ? "default" : "success"}
                           label={account.active === false ? t("common.inactive") : t("common.active")}
                           clickable={false}
-                          onClick={() => {}}
+                          onClick={() => { }}
                         />
                       </TableCell>
                       <TableCell>
@@ -360,7 +360,7 @@ const AdminUsersPage = () => {
                             color="warning"
                             label={t("adminUsers.passwordPending")}
                             clickable={false}
-                            onClick={() => {}}
+                            onClick={() => { }}
                           />
                         ) : (
                           <Chip
@@ -368,7 +368,7 @@ const AdminUsersPage = () => {
                             color="default"
                             label={t("adminUsers.passwordSet")}
                             clickable={false}
-                            onClick={() => {}}
+                            onClick={() => { }}
                           />
                         )}
                       </TableCell>
@@ -420,18 +420,18 @@ const AdminUsersPage = () => {
       >
         {menuFor?.account
           ? actionItems(menuFor.account).map((item) => (
-              <MenuItem
-                key={item.key}
-                onClick={() => {
-                  const account = menuFor.account;
-                  setMenuFor(null);
-                  item.run(account);
-                }}
-                sx={item.danger ? { color: "error.main" } : undefined}
-              >
-                <Typography variant="body2">{item.label}</Typography>
-              </MenuItem>
-            ))
+            <MenuItem
+              key={item.key}
+              onClick={() => {
+                const account = menuFor.account;
+                setMenuFor(null);
+                item.run(account);
+              }}
+              sx={item.danger ? { color: "error.main" } : undefined}
+            >
+              <Typography variant="body2">{item.label}</Typography>
+            </MenuItem>
+          ))
           : null}
       </Menu>
 

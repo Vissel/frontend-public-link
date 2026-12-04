@@ -56,8 +56,8 @@ const ResetPasswordDialog = ({ open, account, onClose }) => {
       console.error("Reset password failed", err);
       setError(
         err?.response?.data?.errorMessage ||
-          err?.response?.data?.message ||
-          t("adminHome.errors.resetPassword")
+        err?.response?.data?.message ||
+        t("adminHome.errors.resetPassword")
       );
     } finally {
       setWorking(false);

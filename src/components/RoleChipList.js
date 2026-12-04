@@ -61,7 +61,7 @@ const RoleChipList = ({ roles, onRevoke, busy = false, dense = false }) => {
             clickable={false}
             // MUI 7 invokes onClick unconditionally, so it must always be callable:
             // a bare Chip on a phone throws on tap without it.
-            onClick={interactive ? () => onRevoke(role) : () => {}}
+            onClick={interactive ? () => onRevoke(role) : () => { }}
             title={roleLabel(t, role)}
           />
         );

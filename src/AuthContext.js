@@ -6,6 +6,8 @@ import React, {
   useEffect,
   useState,
 } from "react";
+import axios from "axios";
+import config from "./api/config";
 import {
   AUTH_STATE_EVENT,
   clearAuthStorage,
@@ -41,8 +43,13 @@ const normalizeAuthData = (data = {}, fallback = {}) => {
 };
 export const AuthProvider = ({ children }) => {
   const getUnauthenticatedState = useCallback(() => {
+    // generation is read from storage even when signed out, so the tombstone's new
+    // generation still flows to the account-bound subtree and tears down the outgoing
+    // account instead of leaving its chat/drafts mounted on a null session.
+    const { generation } = getStoredAuth();
     return {
       auth: null,
+      generation,
       isAuthenticated: false,
       roles: [],
       userRole: "anonymoususer",
@@ -65,6 +72,7 @@ export const AuthProvider = ({ children }) => {
           userRole: storedAuth.userRole,
           username: storedAuth.username,
         },
+        generation: storedAuth.generation,
         isAuthenticated: true,
         roles: storedAuth.roles,
         userRole: storedAuth.userRole || "anonymoususer",
@@ -75,7 +83,7 @@ export const AuthProvider = ({ children }) => {
   }, [getUnauthenticatedState]);
 
   const [authState, setAuthState] = useState(getAuthStateFromStorage);
-  const { auth, isAuthenticated, roles, userRole, username } = authState;
+  const { auth, generation, isAuthenticated, roles, userRole, username } = authState;
   const [loading, setLoading] = useState(false);
 
   const syncAuthState = useCallback(() => {
@@ -110,6 +118,7 @@ export const AuthProvider = ({ children }) => {
         userRole: normalized.userRole,
         username: normalized.username,
       },
+      generation: getStoredAuth().generation,
       isAuthenticated: true,
       roles: normalized.roles,
       userRole: normalized.userRole || "anonymoususer",
@@ -122,14 +131,27 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     syncAuthState();
 
-    // Same-tab notifications only. The session now lives in sessionStorage, so
-    // there is deliberately NO cross-tab `storage` listener: a login in another
-    // tab must never rewrite this tab's account (that is what made micro08's
-    // tab chat as micro09 and write into micro09's thread).
+    // The session now lives in shared localStorage, so a login/logout/switch in any
+    // tab is this tab's business too:
+    //  - AUTH_STATE_EVENT fires in the writing tab (localStorage gives no self event).
+    //  - The native `storage` event fires in every OTHER tab of the same origin.
+    // Both just re-read the authoritative envelope rather than trusting event payloads,
+    // which can be stale or absent. Re-reading on focus/pageshow/visibility recovers a
+    // tab that was frozen on mobile and missed events while backgrounded. syncAuthState
+    // reads storage and diffs state, so overlapping triggers are harmless and no event
+    // is ever echoed back into storage.
     window.addEventListener(AUTH_STATE_EVENT, syncAuthState);
+    window.addEventListener("storage", syncAuthState);
+    window.addEventListener("focus", syncAuthState);
+    window.addEventListener("pageshow", syncAuthState);
+    document.addEventListener("visibilitychange", syncAuthState);
 
     return () => {
       window.removeEventListener(AUTH_STATE_EVENT, syncAuthState);
+      window.removeEventListener("storage", syncAuthState);
+      window.removeEventListener("focus", syncAuthState);
+      window.removeEventListener("pageshow", syncAuthState);
+      document.removeEventListener("visibilitychange", syncAuthState);
     };
   }, [syncAuthState]);
 
@@ -138,7 +160,27 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
+    // Revoke server-side before wiping local state, using a bare client so this call
+    // never re-enters the refresh interceptor. Failure is swallowed: a dead token or a
+    // network error must not leave the user stuck "logged in" locally - the client is
+    // cleared regardless. Bumping the generation via clearAuthStorage also publishes a
+    // tombstone so every other tab tears down the same account.
+    const { refreshToken } = getStoredAuth();
+    if (refreshToken) {
+      axios
+        .post(
+          `${config.baseURL}/api/v1/auth/logout`,
+          { refreshToken },
+          { withCredentials: true, timeout: config.timeout }
+        )
+        .catch(() => {
+          /* best-effort: local sign-out proceeds regardless */
+        });
+    }
     clearAuthStorage();
+    // getUnauthenticatedState reads the current generation from the tombstone we just
+    // wrote, so a peer refresh mid-logout is adopted rather than overwritten by a stale
+    // generation number.
     setAuthState(getUnauthenticatedState());
   };
 
@@ -164,6 +206,7 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         auth,
+        generation,
         hasAnyRole,
         hasRole,
         isAuthenticated,

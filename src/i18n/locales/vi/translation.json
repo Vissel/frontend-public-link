@@ -38,7 +38,7 @@
         "setup": "Cài đặt",
         "morePlan": "Gói bán hàng",
         "news": "Tin tức",
-        "userManagement": "Người dùng",
+        "userManagement": "QL Người dùng",
         "chat": "Chat",
         "account": "Tài khoản",
         "changeAvatar": "Đổi ảnh đại diện"
@@ -1429,6 +1429,8 @@
         "booked": "Đã đặt",
         "cancel": "Hủy",
         "classListTitle": "Lớp trong khoảng ngày",
+        "collapse": "Thu gọn",
+        "expand": "Mở rộng",
         "dateFrom": "Từ",
         "dateTo": "Đến",
         "filter": "Lọc",

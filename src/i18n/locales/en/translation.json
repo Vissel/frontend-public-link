@@ -1429,6 +1429,8 @@
         "booked": "Booked",
         "cancel": "Cancel",
         "classListTitle": "Classes in range",
+        "collapse": "Collapse",
+        "expand": "Expand",
         "dateFrom": "From",
         "dateTo": "To",
         "filter": "Filter",

@@ -1,6 +1,13 @@
 import axios from "axios";
 import config from "./config";
 import { clearAuthStorage, getStoredAuth, storeAuth } from "../authStorage";
+import {
+  REFRESH_REQUEST_TIMEOUT_MS,
+  acquireRefreshSlot,
+  awaitSharedRefresh,
+  isClearlyOffline,
+  releaseRefreshSlot,
+} from "../authCoordinator";
 
 export const CONTEXT_PATH = "/publiclink";
 // Zalo chat bridge lives in its own service and its own public namespace, so the
@@ -91,65 +98,159 @@ const removeHeader = (headers, name) => {
   });
 };
 
-// ── Refresh token state ──────────────────────────────────────────────────────
-// Track refresh-in-progress and queue concurrent 401 requests so only one
-// refresh call is made at a time.
-let isRefreshing = false;
-let failedQueue = [];
+// ── Refresh coordination ─────────────────────────────────────────────────────
+// Now that every tab of a browser shares one session, the one-use refresh token must
+// be rotated by exactly one tab at a time. authCoordinator elects that owner across
+// tabs; the module-local promise below is the same-tab fast path so a burst of 401s
+// in THIS tab collapses into a single refresh without touching IndexedDB again.
+let inFlightRefresh = null;
 
-const processQueue = (error, token = null) => {
-  failedQueue.forEach((prom) => {
-    if (error) {
-      prom.reject(error);
-    } else {
-      prom.resolve(token);
-    }
-  });
-  failedQueue = [];
+class TerminalRefreshError extends Error {
+  constructor(cause) {
+    super("refresh-rejected");
+    this.name = "TerminalRefreshError";
+    this.cause = cause;
+  }
+}
+// The rotation may or may not have happened server-side (a 5xx after the gateway
+// deleted the old token, a timeout, an offline abort). The old token must NOT be
+// replayed, so this is distinct from a terminal rejection: credentials stay put and
+// recovery is bounded by the claim deadline.
+class RefreshUncertainError extends Error {
+  constructor(cause) {
+    super("refresh-uncertain");
+    this.name = "RefreshUncertainError";
+    this.cause = cause;
+  }
+}
+// The session this request belonged to was superseded (logout / account switch in any
+// tab). Never run this work against the newer account, and never clear that one.
+class SessionSupersededError extends Error {
+  constructor() {
+    super("session-superseded");
+    this.name = "SessionSupersededError";
+  }
+}
+
+const isTerminalRefreshStatus = (status) => status === 401 || status === 403;
+
+/** Ask the gateway to rotate the pair, using the token captured at claim time. */
+const postRefresh = async (refreshToken) => {
+  const response = await axios.post(
+    `${config.baseURL}/api/v1/auth/refresh`,
+    { refreshToken },
+    { withCredentials: true, timeout: REFRESH_REQUEST_TIMEOUT_MS }
+  );
+  return response.data;
 };
 
 /**
- * Call the backend refresh endpoint with the stored refresh token,
- * then persist the new token pair.
- *
- * RefreshTokenResponse uses 'accessToken' (not 'token'), so we map it
- * when writing back to localStorage.
+ * Publish a refreshed pair, but only for the generation we captured it for. A logout
+ * or account switch during the in-flight request bumps the generation, and writing
+ * this now-stale pair back would resurrect the outgoing session over the new one.
  */
-const refreshAuthToken = async () => {
-  const storedAuth = getStoredAuth();
-  if (!storedAuth.refreshToken) {
-    throw new Error("No refresh token available");
+const publishRefreshed = (data, captured) => {
+  const live = getStoredAuth();
+  if (live.generation !== captured.generation || live.status !== "authenticated") {
+    return null;
   }
-
-  const response = await axios.post(
-    `${config.baseURL}/api/v1/auth/refresh`,
-    { refreshToken: storedAuth.refreshToken },
-    { withCredentials: true, timeout: config.timeout }
-  );
-
-  const data = response.data;
-  const previous = getStoredAuth();
   // Every role, not just the first: a refresh is how a newly granted WRITER reaches
   // the browser without a logout, and keeping only roles[0] would leave the UI
   // showing the pre-change capability set until the session was rebuilt.
-  const roles =
-    Array.isArray(data.roles) && data.roles.length ? data.roles : previous.roles;
+  const roles = Array.isArray(data.roles) && data.roles.length ? data.roles : captured.roles;
+  storeAuth(
+    {
+      token: data.accessToken,
+      refreshToken: data.refreshToken,
+      roles,
+      userRole: roles?.[0] || captured.userRole || "",
+      username: data.username || captured.username || "",
+      expiresAt: data.expiresAt ? new Date(data.expiresAt).getTime() : 0,
+    },
+    { bump: "revision" }
+  );
+  return getStoredAuth();
+};
 
-  storeAuth({
-    token: data.accessToken,
-    refreshToken: data.refreshToken,
-    roles,
-    userRole: roles?.[0] || previous.userRole || "",
-    username: data.username || previous.username || "",
-  });
+/**
+ * Refresh the shared token, coordinating across every tab so only one rotation runs.
+ *
+ * @param originGeneration generation of the UI/request that triggered the refresh; a
+ *        mismatch means it belongs to a superseded session and must not proceed.
+ */
+const refreshAuthToken = async (originGeneration) => {
+  const start = getStoredAuth();
+  if (!start.refreshToken) {
+    throw new RefreshUncertainError(new Error("No refresh token available"));
+  }
+  if (originGeneration != null && start.generation !== originGeneration) {
+    throw new SessionSupersededError();
+  }
 
-  return data.accessToken;
+  // Same-tab fast path: reuse the refresh already running for this exact pair.
+  if (
+    inFlightRefresh &&
+    inFlightRefresh.generation === start.generation &&
+    inFlightRefresh.revision === start.revision
+  ) {
+    return inFlightRefresh.promise;
+  }
+
+  const slot = await acquireRefreshSlot(start);
+
+  // Another tab owns the rotation for this generation - wait and adopt its result
+  // instead of consuming the one-use token a second time.
+  if (slot.role === "waiter") {
+    const outcome = await awaitSharedRefresh(start, slot.claim.deadline);
+    if (outcome.outcome === "advanced" || outcome.outcome === "changed") {
+      const live = outcome.live;
+      if (live.generation !== start.generation) throw new SessionSupersededError();
+      if (live.isAuthenticated && live.token) return live.token;
+      throw new TerminalRefreshError(new Error("Session ended during refresh"));
+    }
+    // Owner never published: force re-auth only if this exact pair is still current.
+    throw new RefreshUncertainError(new Error("Refresh owner did not complete"));
+  }
+
+  const promise = (async () => {
+    try {
+      // Re-read under ownership: a peer may have advanced the revision between our
+      // first read and acquiring the claim; adopt it rather than rotate again.
+      const preLive = getStoredAuth();
+      if (preLive.generation !== start.generation) throw new SessionSupersededError();
+      if (preLive.revision > start.revision && preLive.token) return preLive.token;
+      if (isClearlyOffline()) throw new RefreshUncertainError(new Error("offline"));
+
+      let data;
+      try {
+        data = await postRefresh(start.refreshToken);
+      } catch (err) {
+        const status = err?.response?.status;
+        if (isTerminalRefreshStatus(status)) throw new TerminalRefreshError(err);
+        throw new RefreshUncertainError(err);
+      }
+
+      const published = publishRefreshed(data, start);
+      if (!published) throw new SessionSupersededError();
+      return published.token;
+    } finally {
+      if (slot.role === "owner") {
+        releaseRefreshSlot(slot.claim.tabId, slot.claim.attemptId);
+      }
+      if (inFlightRefresh && inFlightRefresh.promise === promise) {
+        inFlightRefresh = null;
+      }
+    }
+  })();
+
+  inFlightRefresh = { generation: start.generation, revision: start.revision, promise };
+  return promise;
 };
 
 // ── Shared 401 → refresh handler ─────────────────────────────────────────────
 const createResponseErrorHandler = (instance) => {
   return async (error) => {
-    const originalRequest = error.config;
+    const originalRequest = error.config || {};
 
     // Only attempt refresh when:
     // - 401 received
@@ -162,36 +263,64 @@ const createResponseErrorHandler = (instance) => {
       !originalRequest.url?.includes("/api/v1/auth/refresh") &&
       getStoredAuth().refreshToken
     ) {
-      // Another refresh is in flight → queue this request
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
-        }).then((newToken) => {
-          originalRequest.headers["Authorization"] = `Bearer ${newToken}`;
-          return instance(originalRequest);
-        });
+      const originGeneration = originalRequest._authGeneration;
+      const originRevision = originalRequest._authRevision;
+      const live = getStoredAuth();
+
+      // A request issued by a superseded account must not be replayed as the current
+      // one; drop it and leave the live session untouched.
+      if (originGeneration != null && live.generation !== originGeneration) {
+        return Promise.reject(new SessionSupersededError());
       }
 
-      originalRequest._retry = true;
-      isRefreshing = true;
+      // A peer refresh already advanced this generation - adopt its token, no new call.
+      if (
+        originGeneration != null &&
+        live.revision > (originRevision ?? -1) &&
+        live.token
+      ) {
+        originalRequest._retry = true;
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${live.token}`;
+        return instance(originalRequest);
+      }
 
       try {
-        const newToken = await refreshAuthToken();
-        processQueue(null, newToken);
-        originalRequest.headers["Authorization"] = `Bearer ${newToken}`;
+        const newToken = await refreshAuthToken(originGeneration);
+        originalRequest._retry = true;
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
         return instance(originalRequest);
       } catch (refreshError) {
-        processQueue(refreshError, null);
-        clearAuthStorage();
-        return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
+        // Clear only on a genuine terminal rejection of the CURRENT generation.
+        if (refreshError instanceof TerminalRefreshError) {
+          if (
+            originGeneration == null ||
+            getStoredAuth().generation === originGeneration
+          ) {
+            clearAuthStorage();
+          }
+          const cause = refreshError.cause;
+          return Promise.reject(cause instanceof Error ? cause : refreshError);
+        }
+        // SessionSuperseded / RefreshUncertain: keep credentials for the newer or
+        // still-valid session; surface the original failure to the caller.
+        const cause = refreshError.cause;
+        return Promise.reject(cause instanceof Error ? cause : error);
       }
     }
 
-    // Non-retryable 401 → just log out
+    // Non-retryable 401: the (re)authenticated token was still rejected. Clear the
+    // shared session, but never a session belonging to a newer generation than the
+    // one this request carried.
     if (error?.response?.status === 401) {
-      clearAuthStorage();
+      const originGeneration = originalRequest._authGeneration;
+      if (
+        originGeneration == null ||
+        getStoredAuth().generation === originGeneration
+      ) {
+        clearAuthStorage();
+      }
     }
 
     return Promise.reject(error);
@@ -205,6 +334,12 @@ const createRequestInterceptor = () => {
     const storedAuth = getStoredAuth();
 
     requestConfig.headers = headers;
+
+    // Stamp the session identity this request belongs to, so the response handler
+    // can tell "my token expired" from "another account signed in meanwhile" and never
+    // replay an obsolete account's request as the current one.
+    requestConfig._authGeneration = storedAuth.generation;
+    requestConfig._authRevision = storedAuth.revision;
 
     // Always attach the token if we have one, even if the client-side
     // timer says it *might* be expired. The server validates the JWT

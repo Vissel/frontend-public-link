@@ -114,7 +114,9 @@ const AccountMenu = () => {
       return undefined;
     }
     const cached = window.localStorage.getItem(cacheKey(username));
-    if (cached) setDataUrl(cached);
+    // Always assign, even on a miss: a cache miss for the new account must clear the
+    // previous account's avatar rather than leave it painted until the server answers.
+    setDataUrl(cached || "");
     let cancelled = false;
     api.get("/api/v1/user/avatar")
       .then((response) => {

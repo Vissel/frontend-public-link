@@ -7,7 +7,7 @@ import { useAuth } from "../AuthContext";
 import { closeAdminStream, subscribeAdminStream } from "../util/chatStream";
 import { getPushState, registerPushServiceWorker } from "../util/push";
 import { playChime } from "../util/sound";
-import { setUnreadTotal } from "../util/chatUnread";
+import { setUnreadOwner, setUnreadTotal } from "../util/chatUnread";
 
 const CHAT_ROUTE = "/adminChat";
 
@@ -28,10 +28,14 @@ const ChatNotifier = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, userRole } = useAuth();
+  const { generation, isAuthenticated, userRole, username } = useAuth();
 
   const isAdmin = String(userRole || "").toLowerCase() === "admin";
   const active = isAuthenticated && isAdmin;
+  // Unread state is owned by this exact session, not just this tab: an account switch
+  // (new generation) must reset the badge and drop any in-flight seed from the outgoing
+  // admin before it paints their numbers onto the new one.
+  const ownerKey = `${username || "anon"}:${generation}`;
 
   const unreadRef = useRef({});
   // Route read through a ref: a listener that changes on every navigation would
@@ -46,8 +50,8 @@ const ChatNotifier = () => {
 
   const publishTotal = useCallback(() => {
     const total = Object.values(unreadRef.current).reduce((sum, value) => sum + (value || 0), 0);
-    setUnreadTotal(total);
-  }, []);
+    setUnreadTotal(total, ownerKey);
+  }, [ownerKey]);
 
   const applyConversation = useCallback(
     (conversation) => {
@@ -67,6 +71,8 @@ const ChatNotifier = () => {
       (data.conversations || []).forEach((conversation) => {
         unreadRef.current[conversation.uuid] = conversation.unreadCount || 0;
       });
+      // A seed that resolves after an account switch belongs to the outgoing owner; the
+      // owner guard inside setUnreadTotal drops it so it cannot clobber the new badge.
       publishTotal();
     } catch {
       // A failed seed only means the badge starts from what it already had.
@@ -110,11 +116,15 @@ const ChatNotifier = () => {
   useEffect(() => {
     if (!active) {
       closeAdminStream();
-      setUnreadTotal(0);
+      setUnreadOwner(ownerKey);
+      setUnreadTotal(0, ownerKey);
       unreadRef.current = {};
       return undefined;
     }
 
+    // Adopt this session as the badge owner before seeding, so a switch resets first.
+    setUnreadOwner(ownerKey);
+    unreadRef.current = {};
     registerPushServiceWorker();
     seedUnread();
 
@@ -138,7 +148,7 @@ const ChatNotifier = () => {
       unsubscribe();
       window.clearTimeout(toastTimerRef.current);
     };
-  }, [active, applyConversation, handleGuestMessage, seedUnread]);
+  }, [active, applyConversation, handleGuestMessage, ownerKey, seedUnread]);
 
   // A click on a system notification lands here when the window already exists.
   // The worker posts one generic "app-navigate" for every notification kind;

@@ -348,10 +348,16 @@ describe("YogaSection copy class", () => {
 });
 
 describe("YogaSection range filter defaults", () => {
-    it("loads the prefilled week without waiting for the Filter click", async () => {
+    it("does not fetch the range while collapsed, loads it on expand", async () => {
         stubCalendar([occurrence()], null, true);
         render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
 
+        await screen.findByText("Ball");
+        // Collapsed by default: no /classes request until the section is opened.
+        const collapsedCalls = pubApi.post.mock.calls.filter(([url]) => url.endsWith("/yoga/classes"));
+        expect(collapsedCalls.length).toBe(0);
+
+        fireEvent.click(screen.getByRole("button", { name: "Expand" }));
         await waitFor(() => {
             const calls = pubApi.post.mock.calls.filter(([url]) => url.endsWith("/yoga/classes"));
             expect(calls.length).toBeGreaterThan(0);

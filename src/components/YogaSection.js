@@ -48,6 +48,9 @@ const SELLER_BOOKING_POLL_MS = 15000;
 const ROW_HEIGHT = 64;
 const HEADER_HEIGHT = 56;
 const VISIBLE_HOURS = 7;
+// The below-calendar class list keeps a six-row fixed viewport so a wide
+// date range scrolls inside the section instead of growing the page.
+const RANGE_VISIBLE_ROWS = 6;
 const MAX_ROW = HOURS.length - VISIBLE_HOURS;
 const SPOTLIGHT_MS = 1800;
 
@@ -63,7 +66,6 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
 
     const [anchor, setAnchor] = useState(() => todayIso());
     const [data, setData] = useState(null);
-    const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const scrollRef = useRef(null);
@@ -96,9 +98,34 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     const [attendeesLoading, setAttendeesLoading] = useState(false);
     const [attendeeBusy, setAttendeeBusy] = useState("");
 
-    // below-calendar list
+    // below-calendar list. The section starts collapsed so first paint does
+    // not fire a /classes request; expanding it triggers the fetch.
     const [range, setRange] = useState({ from: addDays(todayIso(), -3), to: addDays(todayIso(), 3) });
     const [rangeItems, setRangeItems] = useState([]);
+    const [rangeOpen, setRangeOpen] = useState(false);
+    const [rangeLoading, setRangeLoading] = useState(false);
+    const [rangeError, setRangeError] = useState("");
+    const rangeStaleRef = useRef(false);
+
+    // Calibrated clock. The server stamps each response with serverNow (an
+    // ISO instant in the yoga schedule zone) and every occurrence with its
+    // startsAt. The browser clock is never trusted for past detection: the
+    // offset between serverNow and the local epoch at receipt is captured
+    // once per load, and effectivePast compares startsAt against the
+    // calibrated now. A timer re-renders the moment the next occurrence
+    // starts, so a class ages out while the visitor watches without a poll.
+    const clockOffsetRef = useRef(0);
+    const [clockTick, setClockTick] = useState(0);
+
+    const calibratedNow = useCallback(() => Date.now() + clockOffsetRef.current, []);
+
+    const effectivePast = useCallback((occ) => {
+        if (!occ) return true;
+        if (occ.startsAt) {
+            return calibratedNow() >= new Date(occ.startsAt).getTime();
+        }
+        return Boolean(occ.past);
+    }, [calibratedNow]);
 
     // The admin console opens this section for any environment: the management
     // half then talks to the admin mirror of the seller endpoints and the
@@ -121,19 +148,22 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     const loadCalendar = useCallback(async (silent = false) => {
         if (!token) return;
         if (!silent) {
-            setLoading(true);
             setError("");
         }
         try {
             const res = await pubApi.post(`${YOGA}/calendar`, { token, weekStart: windowStart });
+            // Capture the offset between the server's calibrated instant and
+            // the local clock once per load, so past detection never depends
+            // on the visitor's device clock or timezone.
+            if (res.data?.serverNow) {
+                clockOffsetRef.current = new Date(res.data.serverNow).getTime() - Date.now();
+            }
             setData(res.data);
         } catch (err) {
             console.error("Calendar load failed", err);
             if (!silent) {
                 setError(err?.response?.data?.errorMessage || t("yoga.errors.load"));
             }
-        } finally {
-            if (!silent) setLoading(false);
         }
     }, [token, windowStart, t]);
 
@@ -141,34 +171,53 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
         loadCalendar();
     }, [loadCalendar]);
 
+    // Range requests are guarded on the collapse state: while the section is
+    // closed nothing fetches, and a mutation while closed only marks the list
+    // stale so reopening revalidates.
     const loadRange = async (silent = false) => {
         if (!token || !range.from || !range.to) return;
-        if (!silent) setError("");
+        if (!silent) setRangeError("");
+        setRangeLoading(true);
         try {
             const res = await pubApi.post(`${YOGA}/classes`, {
                 token,
                 fromDate: range.from,
                 toDate: range.to,
             });
+            if (res.data?.serverNow) {
+                clockOffsetRef.current = new Date(res.data.serverNow).getTime() - Date.now();
+            }
             setRangeItems(res.data?.items || []);
+            rangeStaleRef.current = false;
         } catch (err) {
             console.error("Class list load failed", err);
             if (!silent) {
-                setError(err?.response?.data?.errorMessage || t("yoga.errors.load"));
+                setRangeError(err?.response?.data?.errorMessage || t("yoga.errors.load"));
             }
+        } finally {
+            setRangeLoading(false);
         }
     };
 
-    // The filter ships prefilled with the visible week, so the list below the
-    // calendar is populated on first render instead of waiting for a manual
-    // Filter click; later refreshes go through the explicit action.
-    const rangeAutoLoaded = useRef(false);
-    useEffect(() => {
-        if (!token || !range.from || !range.to || rangeAutoLoaded.current) return;
-        rangeAutoLoaded.current = true;
-        loadRange();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [token, range.from, range.to]);
+    // Only the polling and mutation refreshes go through this guarded wrapper;
+    // the expand action calls loadRange directly so it always fetches.
+    const refreshRangeIfOpen = (silent = false) => {
+        if (!rangeOpen) {
+            rangeStaleRef.current = true;
+            return Promise.resolve();
+        }
+        return loadRange(silent);
+    };
+
+    const toggleRange = () => {
+        setRangeOpen((open) => {
+            const next = !open;
+            if (next && (rangeStaleRef.current || rangeItems.length === 0)) {
+                loadRange();
+            }
+            return next;
+        });
+    };
 
     // The seller console keeps booking counts and the class list live without
     // a manual reload. Silent refreshes leave the skeleton and any visible
@@ -177,7 +226,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     usePolling(
         async () => {
             await loadCalendar(true);
-            await loadRange(true);
+            await refreshRangeIfOpen(true);
         },
         SELLER_BOOKING_POLL_MS,
         sellerView
@@ -208,14 +257,32 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     }, [data]);
 
     const nextOccurrence = useMemo(
-        () => weekOccurrences.find((occ) => !occ.past) || weekOccurrences[0] || null,
-        [weekOccurrences]
+        () => weekOccurrences.find((occ) => !effectivePast(occ)) || weekOccurrences[0] || null,
+        // clockTick forces re-evaluation when the calibrated now crosses a start boundary.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [weekOccurrences, effectivePast, clockTick]
     );
 
     const freeSlotsCount = useMemo(
-        () => weekOccurrences.filter((occ) => !occ.past && occ.remaining > 0).length,
-        [weekOccurrences]
+        () => weekOccurrences.filter((occ) => !effectivePast(occ) && occ.remaining > 0).length,
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [weekOccurrences, effectivePast, clockTick]
     );
+
+    // Re-render the moment the next occurrence starts, so a class ages out
+    // while the visitor watches without waiting for a poll. Only the earliest
+    // future startsAt is scheduled; the effect re-runs on every data/clock
+    // change so a booking that shifts the window re-arms the timer.
+    useEffect(() => {
+        const upcoming = weekOccurrences
+            .map((occ) => occ.startsAt ? new Date(occ.startsAt).getTime() : null)
+            .filter((ms) => ms != null && ms > calibratedNow())
+            .sort((a, b) => a - b);
+        if (upcoming.length === 0) return undefined;
+        const delay = Math.min(Math.max(upcoming[0] - calibratedNow(), 0), 2 ** 31 - 1);
+        const timer = setTimeout(() => setClockTick((t) => t + 1), delay);
+        return () => clearTimeout(timer);
+    }, [weekOccurrences, calibratedNow, clockTick]);
 
     // The week-level carry-over is an extension of the sale end: classes are
     // weekly templates, so next week already has them once the window covers it.
@@ -338,7 +405,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
             setEditorOpen(false);
             setNotice(t("yoga.success.classSaved"));
             await loadCalendar();
-            await loadRange();
+            await refreshRangeIfOpen();
         } catch (err) {
             console.error("Save class failed", err);
             setError(err?.response?.data?.errorMessage || t("yoga.errors.saveClass"));
@@ -354,7 +421,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
             });
             setNotice(t("yoga.success.classDeleted"));
             await loadCalendar();
-            await loadRange();
+            await refreshRangeIfOpen();
         } catch (err) {
             console.error("Delete class failed", err);
             setError(err?.response?.data?.errorMessage || t("yoga.errors.deleteClass"));
@@ -423,7 +490,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                 ].join("\n"));
             }
             await loadCalendar();
-            await loadRange();
+            await refreshRangeIfOpen();
         } catch (err) {
             console.error("Copy class failed", err);
             setError(err?.response?.data?.errorMessage || t("yoga.errors.copy"));
@@ -480,7 +547,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
             setBookOpen(false);
             setNotice(t("yoga.success.booked"));
             await loadCalendar();
-            await loadRange();
+            await refreshRangeIfOpen();
         } catch (err) {
             console.error("Booking failed", err);
             setError(err?.response?.data?.errorMessage || t("yoga.errors.book"));
@@ -494,7 +561,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
             await pubApi.post(`${YOGA}/cancel`, { token, bookingCode });
             setNotice(t("yoga.success.cancelled"));
             await loadCalendar();
-            await loadRange();
+            await refreshRangeIfOpen();
         } catch (err) {
             console.error("Cancel failed", err);
             setError(err?.response?.data?.errorMessage || t("yoga.errors.cancel"));
@@ -548,7 +615,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     };
 
     const remainingColor = (occ) => {
-        if (occ.past) return "default";
+        if (effectivePast(occ)) return "default";
         if (occ.remaining <= 0) return "error";
         if (occ.remaining <= 2) return "warning";
         return "success";
@@ -833,11 +900,13 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                                                     {cellOccurrences.map((occ) => (
                                                         <Box
                                                             key={`${occ.classCode}-${occ.date}`}
-                                                            onClick={() =>
-                                                                sellerView
-                                                                    ? openAttendees(occ)
-                                                                    : openBook(occ)
-                                                            }
+                                                            onClick={() => {
+                                                                if (sellerView) {
+                                                                    openAttendees(occ);
+                                                                } else if (!effectivePast(occ)) {
+                                                                    openBook(occ);
+                                                                }
+                                                            }}
                                                             onContextMenu={(e) => {
                                                                 if (!sellerView) return;
                                                                 e.preventDefault();
@@ -852,12 +921,12 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                                                                 borderColor: occ.myBookingCode
                                                                     ? "success.main"
                                                                     : "divider",
-                                                                bgcolor: occ.past
+                                                                bgcolor: effectivePast(occ)
                                                                     ? "action.disabledBackground"
                                                                     : occ.remaining <= 0
                                                                         ? "error.light"
                                                                         : "primary.light",
-                                                                color: occ.past || occ.remaining <= 0
+                                                                color: effectivePast(occ) || occ.remaining <= 0
                                                                     ? "common.white"
                                                                     : "primary.contrastText",
                                                                 minHeight: 34,
@@ -913,90 +982,128 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                 </Table>
             </TableContainer>
 
-            {/* below-calendar occurrence list with date filter */}
+            {/* below-calendar occurrence list with date filter. Collapsed by
+                default: the first paint never fetches /classes, expanding
+                triggers the load. The table keeps a six-row fixed viewport
+                that scrolls vertically instead of growing the page. */}
             <Box>
-                <Typography variant="subtitle1" fontWeight={600} gutterBottom>
-                    {t("yoga.classListTitle")}
-                </Typography>
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mb: 1.5 }}>
-                    <DatePicker
-                        label={t("yoga.dateFrom")}
-                        value={range.from ? dayjs(range.from) : null}
-                        onChange={(date) => setRange((prev) => ({ ...prev, from: date ? date.format("YYYY-MM-DD") : "" }))}
-                        slotProps={{ textField: { size: "small" } }}
-                    />
-                    <DatePicker
-                        label={t("yoga.dateTo")}
-                        value={range.to ? dayjs(range.to) : null}
-                        onChange={(date) => setRange((prev) => ({ ...prev, to: date ? date.format("YYYY-MM-DD") : "" }))}
-                        slotProps={{ textField: { size: "small" } }}
-                    />
-                    <Button size="small" variant="contained" onClick={loadRange} sx={{ alignSelf: "flex-start" }}>
-                        {t("yoga.filter")}
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: rangeOpen ? 1.5 : 0 }}>
+                    <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={toggleRange}
+                        aria-expanded={rangeOpen}
+                        sx={{ minWidth: 0, px: 1.5 }}
+                    >
+                        {rangeOpen ? t("yoga.collapse") : t("yoga.expand")}
                     </Button>
+                    <Typography variant="subtitle1" fontWeight={600}>
+                        {t("yoga.classListTitle")}
+                    </Typography>
                 </Stack>
-                <TableContainer sx={{ overflowX: "auto" }}>
-                    <Table size="small">
-                        <TableHead>
-                            <TableRow>
-                                <TableCell>{t("yoga.date")}</TableCell>
-                                <TableCell>{t("yoga.class")}</TableCell>
-                                <TableCell>{t("yoga.time")}</TableCell>
-                                <TableCell>{t("yoga.coach")}</TableCell>
-                                <TableCell align="center">{t("yoga.remaining")}</TableCell>
-                                <TableCell align="right">{t("yoga.action")}</TableCell>
-                            </TableRow>
-                        </TableHead>
-                        <TableBody>
-                            {rangeItems.length === 0 ? (
-                                <TableRow>
-                                    <TableCell colSpan={6} align="center">
-                                        {loading ? t("common.loading") : t("yoga.noClasses")}
-                                    </TableCell>
-                                </TableRow>
-                            ) : (
-                                rangeItems.map((occ) => (
-                                    <TableRow key={`${occ.classCode}-${occ.date}`}>
-                                        <TableCell>{occ.date}</TableCell>
-                                        <TableCell>{occ.title}</TableCell>
-                                        <TableCell>{occ.startTime}-{occ.endTime}</TableCell>
-                                        <TableCell>{occ.coach || "—"}</TableCell>
-                                        <TableCell align="center">
-                                            <Chip
-                                                size="small"
-                                                color={remainingColor(occ)}
-                                                label={occ.remaining <= 0
-                                                    ? t("yoga.full")
-                                                    : `${occ.remaining}/${occ.capacity}`}
-                                            />
-                                        </TableCell>
-                                        <TableCell align="right">
-                                            <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                                                {sellerView && (
-                                                    <Button
-                                                        size="small"
-                                                        variant="outlined"
-                                                        onClick={() => openAttendees(occ)}
-                                                    >
-                                                        {t("yoga.attendees")}
-                                                    </Button>
-                                                )}
-                                                <Button
-                                                    size="small"
-                                                    variant="contained"
-                                                    disabled={occ.past || (occ.remaining <= 0 && !occ.myBookingCode)}
-                                                    onClick={() => openBook(occ)}
-                                                >
-                                                    {occ.myBookingCode ? t("yoga.booked") : t("yoga.book")}
-                                                </Button>
-                                            </Stack>
-                                        </TableCell>
+                {rangeOpen && (
+                    <>
+                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mb: 1.5 }}>
+                            <DatePicker
+                                label={t("yoga.dateFrom")}
+                                value={range.from ? dayjs(range.from) : null}
+                                onChange={(date) => setRange((prev) => ({ ...prev, from: date ? date.format("YYYY-MM-DD") : "" }))}
+                                slotProps={{ textField: { size: "small" } }}
+                            />
+                            <DatePicker
+                                label={t("yoga.dateTo")}
+                                value={range.to ? dayjs(range.to) : null}
+                                onChange={(date) => setRange((prev) => ({ ...prev, to: date ? date.format("YYYY-MM-DD") : "" }))}
+                                slotProps={{ textField: { size: "small" } }}
+                            />
+                            <Button size="small" variant="contained" onClick={loadRange} sx={{ alignSelf: "flex-start" }}>
+                                {t("yoga.filter")}
+                            </Button>
+                        </Stack>
+                        {rangeError && (
+                            <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setRangeError("")}>
+                                {rangeError}
+                            </Alert>
+                        )}
+                        <TableContainer
+                            sx={{
+                                overflowX: "auto",
+                                overflowY: "auto",
+                                maxHeight: `calc(${RANGE_VISIBLE_ROWS} * ${ROW_HEIGHT}px + 52px)`,
+                                overscrollBehavior: "contain",
+                            }}
+                        >
+                            <Table size="small" stickyHeader sx={{ minWidth: 640 }}>
+                                <TableHead>
+                                    <TableRow>
+                                        <TableCell>{t("yoga.date")}</TableCell>
+                                        <TableCell>{t("yoga.class")}</TableCell>
+                                        <TableCell>{t("yoga.time")}</TableCell>
+                                        <TableCell>{t("yoga.coach")}</TableCell>
+                                        <TableCell align="center">{t("yoga.remaining")}</TableCell>
+                                        <TableCell align="right">{t("yoga.action")}</TableCell>
                                     </TableRow>
-                                ))
-                            )}
-                        </TableBody>
-                    </Table>
-                </TableContainer>
+                                </TableHead>
+                                <TableBody>
+                                    {rangeLoading && rangeItems.length === 0 ? (
+                                        <TableRow>
+                                            <TableCell colSpan={6} align="center">
+                                                {t("common.loading")}
+                                            </TableCell>
+                                        </TableRow>
+                                    ) : rangeItems.length === 0 ? (
+                                        <TableRow>
+                                            <TableCell colSpan={6} align="center">
+                                                {t("yoga.noClasses")}
+                                            </TableCell>
+                                        </TableRow>
+                                    ) : (
+                                        rangeItems.map((occ) => (
+                                            <TableRow key={`${occ.classCode}-${occ.date}`}>
+                                                <TableCell>{occ.date}</TableCell>
+                                                <TableCell>{occ.title}</TableCell>
+                                                <TableCell>{occ.startTime}-{occ.endTime}</TableCell>
+                                                <TableCell>{occ.coach || "\u2014"}</TableCell>
+                                                <TableCell align="center">
+                                                    <Chip
+                                                        size="small"
+                                                        color={remainingColor(occ)}
+                                                        label={occ.remaining <= 0
+                                                            ? t("yoga.full")
+                                                            : `${occ.remaining}/${occ.capacity}`}
+                                                        onClick={() => { }}
+                                                        clickable={false}
+                                                    />
+                                                </TableCell>
+                                                <TableCell align="right">
+                                                    <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                                                        {sellerView && (
+                                                            <Button
+                                                                size="small"
+                                                                variant="outlined"
+                                                                onClick={() => openAttendees(occ)}
+                                                            >
+                                                                {t("yoga.attendees")}
+                                                            </Button>
+                                                        )}
+                                                        <Button
+                                                            size="small"
+                                                            variant="contained"
+                                                            disabled={effectivePast(occ) || (occ.remaining <= 0 && !occ.myBookingCode)}
+                                                            onClick={() => openBook(occ)}
+                                                        >
+                                                            {occ.myBookingCode ? t("yoga.booked") : t("yoga.book")}
+                                                        </Button>
+                                                    </Stack>
+                                                </TableCell>
+                                            </TableRow>
+                                        ))
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </TableContainer>
+                    </>
+                )}
             </Box>
 
             {/* class editor dialog (seller) */}

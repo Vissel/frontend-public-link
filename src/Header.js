@@ -12,23 +12,18 @@ import { Link as RouterLink, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import NotificationBell from "./components/NotificationBell";
 import AccountMenu from "./components/AccountMenu";
+import { ADMIN_ROLES, landingRouteFor } from "./util/roles";
 import { useTranslation } from "react-i18next";
-
-const normalizeRole = (role) => String(role || "").toLowerCase();
-
-// Everything the plan-purchase side of the app refuses to sell to. Both admin
-// authorities are listed because the gateway treats Badminton_Admin as an
-// admin too (/publiclink/admin/v1/** allows either).
-const ADMIN_ROLES = ["admin", "badminton_admin"];
 
 function Header() {
   const location = useLocation();
-  const { auth, userRole } = useAuth();
+  const { auth, roles, userRole, hasAnyRole } = useAuth();
   const { t, i18n } = useTranslation();
 
-  const normalizedRole = normalizeRole(userRole);
   const isAuthenticated = Boolean(auth);
-  const isAdmin = ADMIN_ROLES.includes(normalizedRole);
+  // Checked against the whole role set: an account can be a seller AND an admin, and
+  // which one happens to be primary says nothing about what it may do.
+  const isAdmin = hasAnyRole(ADMIN_ROLES);
   // Anonymous visitors on a public sale space must come back to it after
   // signing up or signing in: the older /api/v1/publish/saleUrl link and the
   // /publink page, which is where yoga timetables and court grids are booked.
@@ -41,14 +36,7 @@ function Header() {
   // buyer, for instance) has no workspace to land in: the seller home would
   // bounce it straight back to the login form, so the plan screen - which
   // every non-admin account may open - is the honest destination.
-  const homeTarget =
-    normalizedRole === "admin"
-      ? "/adminHome"
-      : normalizedRole === "seller"
-        ? "/sellerHome"
-        : isAuthenticated
-          ? "/morePlan"
-          : "/login";
+  const homeTarget = landingRouteFor({ roles, userRole, isAuthenticated });
 
   const handleLanguageChange = (lang) => {
     i18n.changeLanguage(lang);
@@ -76,6 +64,13 @@ function Header() {
   // (/self), so there is no header entry for them.
   if (isAuthenticated && isAdmin) {
     navItems.push({ to: "/setup", label: t("header.setup"), variant: "text" });
+    // Accounts and roles are administered from their own screen now, rather than
+    // from a table at the bottom of the workspace.
+    navItems.push({
+      to: "/adminUsers",
+      label: t("header.userManagement"),
+      variant: location.pathname === "/adminUsers" ? "contained" : "text",
+    });
   }
   // The community news feed is public: signed-in or not, everyone reads and
   // votes. Only posting needs an account (enforced at the gateway), and the

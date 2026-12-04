@@ -14,6 +14,7 @@ import PageContainer from "../components/PageContainer";
 import SectionBlock from "../components/SectionBlock";
 import NewsPostCard from "../components/news/NewsPostCard";
 import NewsComposerDialog from "../components/news/NewsComposerDialog";
+import { ADMIN_ROLES, NEWS_AUTHOR_ROLES } from "../util/roles";
 import { fetchFeed } from "../api/newsApi";
 
 const PAGE_SIZE = 10;
@@ -23,14 +24,16 @@ const PAGE_SIZE = 10;
  * keyset-paged list of posts sorted by New or Top, exactly like the Reddit
  * reference's "Best / Everywhere" bar reduced to what this product needs.
  *
- * Reads are permit-all, so anonymous visitors see everything; the composer
- * appears for signed-in users only (writes carry the JWT), and an admin gets
- * the guideline switch inside it.
+ * Reads and votes are permit-all, so anonymous visitors see and rate everything.
+ * Authoring is not: the gateway requires WRITER or an admin role, so the composer
+ * appears only for those accounts. A signed-in reader without it is told why the
+ * button is missing rather than left to discover it from a 403.
  */
 const NewsPage = () => {
   const { t } = useTranslation();
-  const { isAuthenticated, userRole } = useAuth();
-  const isAdmin = ["admin", "badminton_admin"].includes(String(userRole || "").toLowerCase());
+  const { isAuthenticated, hasAnyRole } = useAuth();
+  const isAdmin = hasAnyRole(ADMIN_ROLES);
+  const canPost = isAuthenticated && hasAnyRole(NEWS_AUTHOR_ROLES);
 
   const [sort, setSort] = useState("new");
   const [guidelines, setGuidelines] = useState([]);
@@ -96,7 +99,7 @@ const NewsPage = () => {
           title={t("news.title")}
           description={t("news.subtitle")}
           action={
-            isAuthenticated ? (
+            canPost ? (
               <Button variant="contained" onClick={() => setComposerOpen(true)}>
                 {t("news.create")}
               </Button>
@@ -123,6 +126,12 @@ const NewsPage = () => {
 
           {!isAuthenticated && (
             <Alert severity="info">{t("news.loginToPost")}</Alert>
+          )}
+
+          {/* A buyer has an account but not the authoring role. Saying so stops the
+              absent button reading as a broken page. */}
+          {isAuthenticated && !canPost && (
+            <Alert severity="info">{t("news.noPostPermission")}</Alert>
           )}
 
           {guidelines.length > 0 && (

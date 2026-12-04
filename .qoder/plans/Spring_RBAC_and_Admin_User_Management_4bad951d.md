@@ -6,7 +6,9 @@ Today authorization is a single string: `user_schema.user_tbl.role` → `FindUse
 
 This plan makes roles a **set** per account, keeps the gateway as the single enforcement point, propagates roles downstream, adds a `WRITER` role that gates news writes, lets Admin open `/news`, and ships an Admin user-management page.
 
-**Confirmed decisions:** multi-role join table · news writes gated on `WRITER`/`Admin` (votes stay open to any signed-in account) · "remove" hard-deletes the identity and keeps the `publiclink-db` business row · initial assignment via an idempotent SQL script.
+**Confirmed decisions:** multiple simultaneous roles per user, stored in a join table · news authoring gated on `WRITER`/`Admin` · "remove" hard-deletes the identity and keeps the `publiclink-db` business row · initial assignment via an idempotent SQL script. Preserve the current public News feed, details, shares, and device-keyed votes; commenting still requires login.
+
+**Explicit multi-role requirement:** `user01` can hold `["SELLER", "WRITER"]` at the same time. Grant `WRITER` to every existing account holding `SELLER` at the migration cutoff, without replacing `SELLER` or any other role. The Admin user-management page must display and independently manage the entire role set. "WRITE" in the clarification means the canonical `WRITER` role, not a separate authority. This is a plan-only update; no account assignments are applied now.
 
 ## Role model
 
@@ -21,9 +23,11 @@ Canonical authorities — **byte-identical to today's stored values**, because t
 | `WRITER` | **new** — may create/edit/delete news posts | yes |
 
 Rules that remove ambiguity for the implementer:
-- **Primary role** stays `user_tbl.role` (unchanged semantics). It is always the first element of the returned `roles` list, so the JWT `role` claim (`roles.get(0)` in `JwtTokenProducer`) keeps its current value and `LoginPage`/`Header` workspace routing is unaffected.
-- **Capability checks** use the role *set*; **workspace routing** uses the primary role.
-- Frontend normalization stays lowercase (`normalizeRole`), so `WRITER` → `writer`.
+- **Multiple roles are additive:** granting `WRITER` to `[SELLER]` produces `[SELLER, WRITER]`; revoking `WRITER` returns `[SELLER]`. Neither operation changes unrelated grants, account status, business type, or credentials. There is no single-choice role replacement control.
+- **Primary role** stays `user_tbl.role` as a compatibility projection and remains first in returned `roles`; adding a secondary role does not overwrite it. The join table is authoritative after migration, and the primary role must remain a member of the set.
+- **All authorization checks** use the full role set, regardless of order. Default workspace routing uses a shared role-set precedence: admin roles → `/adminHome`, otherwise `SELLER` → the existing seller workspace/plan flow, otherwise `BUYER` → `/morePlan`, otherwise `WRITER` → `/news`. A seller with `WRITER` still uses the seller workspace and can also write News.
+- Frontend normalization stays lowercase (`normalizeRole`), so `WRITER` → `writer`. Role labels are translated; API authorities remain canonical.
+- The initial seller-to-writer grant is a one-time migration, not a permanent implication `SELLER => WRITER`. Admin can later revoke `WRITER` without removing `SELLER`. New sellers created after the cutoff do not automatically receive `WRITER`; Admin can grant it explicitly.
 
 ## Backend — `adapter` (shared contracts)
 
@@ -37,17 +41,18 @@ New request/response DTOs under `adapter/.../user/request` and `.../response` fo
 
 ## Backend — `user` module (identity + role storage)
 
-**New entity/repo.** `entity/UserRoleEntity` → `@Table(name = "user_role_tbl")`, fields `Long id` (`@GeneratedValue IDENTITY`), `String userId`, `String role`, `String grantedBy`, `Timestamp createdAt` (`insertable=false, updatable=false`). **No `@OneToMany` on `UserEntity`** — a separate repository avoids the orphan-collection trap already hit elsewhere in this codebase. `repository/UserRoleRepository`: `findByUserId`, `findByUserIdIn(Collection<String>)`, `existsByUserIdAndRole`, `deleteByUserIdAndRole`, `deleteByUserId`, `countByRoleAndActive(...)` (JPQL join to `UserEntity` for the last-admin guard).
+**New entity/repo.** `entity/UserRoleEntity` → `@Table(name = "user_role_tbl")` with a database unique constraint on `(user_id, role)`, fields `Long id` (`@GeneratedValue IDENTITY`), `String userId` (`nullable=false`), `String role` (`nullable=false`, length 64), `String grantedBy` (length 64), `Timestamp createdAt` (`insertable=false, updatable=false`, database default `CURRENT_TIMESTAMP`). **No `@OneToMany` on `UserEntity`** — a separate repository avoids the orphan-collection trap already hit elsewhere in this codebase. `repository/UserRoleRepository`: `findByUserId`, `findByUserIdIn(Collection<String>)`, `existsByUserIdAndRole`, `deleteByUserIdAndRole`, `deleteByUserId`, `countByRoleAndActive(...)` (JPQL join to `UserEntity` for the last-admin guard).
 
 **New `service/AccountRoleService`** — the only place roles are written:
 - `rolesOf(userId)` → primary role first, then the remaining `user_role_tbl` rows, de-duplicated.
-- `mirrorPrimaryRole(userEntity, grantedBy)` — inserts the primary role into `user_role_tbl` if absent. Called from `createNewUser`, `doRegisterAdmin`, `doGenerateAccount` and `doUpdateUser` so the two stores can never diverge.
-- `addRole(userName, role, actor)` / `revokeRole(userName, role, actor)` — validate against `Role.fromAuthority` (unknown → 400); on `revokeRole` of the primary role also rewrite `user_tbl.role` to the highest-priority remaining role (`Admin` > `Badminton_Admin` > `SELLER` > `BUYER` > `WRITER`), or refuse when it is the last role.
+- `mirrorPrimaryRole(userEntity, grantedBy)` — inserts the initial primary role when provisioning a new account; it never replaces the existing collection or restores a revoked grant. Profile edits and password reset/setup flows preserve all existing grants. Existing-account role changes go through `AccountRoleService`, not a general profile-update DTO.
+- `addRole(userName, role, actor)` / `revokeRole(userName, role, actor)` — validate against `Role.fromAuthority` (unknown → 400), then insert/remove only the requested membership transactionally. Duplicate grants and revocation of an already-absent role are successful no-ops; the unique constraint prevents duplicate memberships under concurrent requests. Return the updated complete account/roles so the Admin table and dialog can reconcile their state.
+- On revoking the primary role, rewrite `user_tbl.role` to the highest-priority remaining role (`Admin` > `Badminton_Admin` > `SELLER` > `BUYER` > `WRITER`), or refuse when it is the last role. Revoking a secondary role never changes the primary role.
 - `setActive(userName, active, actor)` — writes `is_active` only; never touches the password.
 - `removeAccount(userName, actor)` — deletes `user_role_tbl` rows, then the `user_tbl` row (existing `deleteUserByUsername` semantics, which cascade `profile_tbl` / `user_auth`).
 - Guards, all throwing a business error with an explicit code: **self-guard** (`actor.equals(userName)` → 400 "You cannot change your own roles/status"), **last-active-admin guard** (revoke `Admin` / deactivate / remove the last active `Admin` → 409). Every mutation logs one audit line `actor → target : change`.
 
-**New `controller/UserManageController`** at `@RequestMapping("/api/v1/user/manage")`, all `POST`, all returning `Result<T>` like `UserController.passwordStatus`: `/list`, `/roles/add`, `/roles/revoke`, `/status`, `/update`, `/remove`. `/list` paginates `user_tbl` (Specification or a JPQL query with `:username`/`:name`/`:role`/`:active`/`:usernames` null-tolerant predicates, mirroring `UserRepository.findByFilters`), then batch-loads roles with `findByUserIdIn` — one extra query per page, never N+1.
+**New `controller/UserManageController`** at `@RequestMapping("/api/v1/user/manage")`, all `POST`, all returning `Result<T>` like `UserController.passwordStatus`: `/list`, `/roles/add`, `/roles/revoke`, `/status`, `/update`, `/remove`. `/list` paginates `user_tbl` using a JPQL query with null-tolerant username/name/active/usernames predicates and an `EXISTS` subquery against `user_role_tbl` for the role filter. Filtering by `WRITER` must find `user01` even when its primary role is `SELLER`. Pagination/counts operate on distinct accounts, not role rows. Batch-load every account's full role set with `findByUserIdIn` — one extra query per page, never N+1.
 
 **Existing code touched**
 - `UserServiceImpl.mapToFoundUserResponse` → also set `roles` (via `AccountRoleService.rolesOf`) and `active`.
@@ -63,8 +68,8 @@ New request/response DTOs under `adapter/.../user/request` and `.../response` fo
 4. `authentication/RefreshTokenService`: `resolveUserContext` prefers `user.getRoles()`, then the single role, then the cached roles; and the refresh is refused with `ErrorCode.AUTHENTICATION_FAILED` when `Boolean.FALSE.equals(user.getActive())`. This is the real revocation point (browser refreshes at 15 min via `LOGIN_TIMEOUT_MS`; access-token TTL is 1 h).
 5. `gatewayConfig/SecurityConfig` — replace the string literals with `Role` constants and add, **in this order** (Spring evaluates matchers top-down):
    - `/api/v1/user/manage/**` → `denyAll()` — **must precede** the existing `/api/v1/user/**` permit-all; server-to-server only, same fencing as `/api/v1/user/passwordStatus`.
-   - `/news/api/v1/posts/*/vote` → `authenticated()` — **must precede** the write gate below, or buyers lose voting.
-   - `/news/api/v1/posts` and `/news/api/v1/posts/**` → `hasAnyAuthority(SELLER-writer set)` i.e. `hasAnyAuthority("Admin","WRITER")`.
+   - Preserve `/news/api/v1/public/**` as permit-all, including the current `/news/api/v1/public/posts/{uuid}/vote` endpoint and device-keyed anonymous voting. Do not reintroduce the old authenticated vote route or place votes behind the writer gate.
+   - `/news/api/v1/posts` and `/news/api/v1/posts/**` → `hasAnyAuthority("Admin","WRITER")`; `SELLER` alone is insufficient for authoring after the migration.
    - `/news/api/v1/admin/**` → `Role.ADMIN_AUTHORITIES` (unchanged behaviour).
    - `/api/v1/user/admin/internal/**`, `/publiclink/admin/v1/**` → `Role.ADMIN_AUTHORITIES` (unchanged behaviour, now expressed via the registry).
    - `/news/api/v1/public/**` stays permit-all.
@@ -78,7 +83,7 @@ New `security/CallerRoles` helper (no adapter dependency): parses `X-User-Roles`
 New `service/AdminUserManageService` following the documented pattern (`publicLinkServiceTemplate.execute` → `Result<T>`) and a new `domain/user/AccountManageDomain` holding the flow logic:
 - `listAccounts(...)` — calls `OperatedUserClient.listAccounts`; enriches the page with `UserRepository.findByUserNames(usernames)` (already exists) adding `email`, business `type` and `hasBusinessRow`; when the caller supplied an **email** filter, resolve candidate usernames from `publiclink-db.user` first (new `UserRepository.findUserNamesByEmailContaining`) and pass them as the `usernames` filter — return an empty page without a remote call when nothing matches. Email cannot be filtered inside `user_schema`, and this keeps parity with the current table.
 - `addRole` / `revokeRole` / `setActive` / `updateAccount` / `removeAccount` — forward to the user module with `actor = adminUsername`. `updateAccount` also writes `name`/`email` on the local business row when one exists. `removeAccount` deletes **only** the identity and leaves the business row so `fk_request_created_by` and `payment_plan_user.user_id` stay intact.
-- After any role change, call a new `CallerRoleService.evict(username)` so the 5-minute admin cache does not serve a stale verdict.
+- Update `CallerRoleService` to check `FindUserResponse.roles` for `Admin`, not just the legacy primary `role`; retain a legacy fallback only when the roles field is absent. After any role change, call a new `CallerRoleService.evict(username)` so the 5-minute admin cache does not serve a stale verdict. Audit other role-based capability checks to ensure secondary grants are honored without using business `type` as the authority source.
 
 `integration/OperatedUserClient` gains the six matching methods (same `WebClient` + `ParameterizedTypeReference<Result<...>>` style, base URL `${user.service.url}/api/v1/user` → add `/manage/...` paths).
 
@@ -92,12 +97,13 @@ New `service/AdminUserManageService` following the documented pattern (`publicLi
 
 New `publiclink-deployment/deploy/mysql/assign-rbac-roles.sql` (style matches `create-news-schema.sql` / `split-authen-db-user.sql`: header comment explaining why, run-against note, verification `SELECT`s at the end). Run against `user_schema` **after** the new user service has booted once.
 
-1. `CREATE TABLE IF NOT EXISTS user_role_tbl` with exactly the shape Hibernate generates (`id BIGINT AUTO_INCREMENT PK`, `user_id VARCHAR(255) NOT NULL`, `role VARCHAR(64) NOT NULL`, `granted_by VARCHAR(64) NULL`, `created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP`, `UNIQUE KEY uk_user_role (user_id, role)`).
-2. Backfill every existing account: `INSERT IGNORE INTO user_role_tbl (user_id, role, granted_by, created_at) SELECT user_id, role, 'migration', NOW() FROM user_tbl WHERE role IS NOT NULL AND role <> ''`.
-3. `thachnnn` → Admin: `UPDATE user_tbl SET role='Admin' WHERE username='thachnnn'` plus `INSERT IGNORE ... ('Admin')` into `user_role_tbl`. Existing secondary roles are kept. The script must fail loudly (a `SELECT` that returns the row count, with a comment) if `thachnnn` does not exist rather than silently doing nothing.
-4. Every seller also gets `WRITER`: `INSERT IGNORE ... SELECT user_id,'WRITER','migration',NOW() FROM user_tbl WHERE UPPER(role)='SELLER'`. Buyers are deliberately **not** granted `WRITER`.
-5. **Pre-flight report (must be read before applying):** `SELECT username, role, is_active FROM user_tbl WHERE is_active = 0 OR is_active IS NULL`. Because step 3 of the gateway change makes `is_active` actually block login and refresh, any account already sitting at `0` loses access the moment this ships. The script prints them; the operator reactivates or accepts knowingly.
-6. Idempotent by construction (`IF NOT EXISTS` + `INSERT IGNORE` + a `WHERE`-guarded `UPDATE`), so re-running is safe.
+1. Before any data writes, report legacy roles and active flags; abort for unknown roles, duplicate/ambiguous usernames, or a missing `thachnnn` identity. Use a SQL `SIGNAL` in the migration procedure for failed preconditions, not just a diagnostic `SELECT`. Existing inactive accounts remain inactive.
+2. Ensure `user_role_tbl` matches the entity mapping (`id BIGINT AUTO_INCREMENT PK`, `user_id VARCHAR(255) NOT NULL`, `role VARCHAR(64) NOT NULL`, `granted_by VARCHAR(64) NULL`, `created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP`, `UNIQUE KEY uk_user_role (user_id, role)`). Add `rbac_migration_tbl(migration_key VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)` as a one-time execution ledger.
+3. In a maintenance window with account writes paused, run the data changes in one transaction guarded by migration key `initial-multi-role-seller-writer-v1`. If already applied, perform verification only. Backfill every legacy role using the canonical authority mapping; never replace any existing join-table memberships.
+4. Grant `Admin` to `thachnnn` and set its compatibility primary role to `Admin`, preserving all previous grants. Do not create a password, reset credentials, or activate the account as part of role seeding.
+5. Grant `WRITER` to **all accounts holding `SELLER` in `user_role_tbl` at this initial migration**, including accounts where `SELLER` is secondary and inactive sellers. Use an insert-select with a `NOT EXISTS` membership check. Preserve `SELLER`, every other grant, and the existing primary role. A seller previously holding `[SELLER]` must end with `[SELLER, WRITER]`. Buyer-only accounts receive no writer grant.
+6. Verify that every seller in that cutoff cohort has `WRITER`, no `(user_id, role)` duplicates exist, and `thachnnn` holds `Admin`; record the migration key in the same transaction, then commit. A failure rolls back all data changes and the ledger entry together.
+7. Subsequent runs are no-ops for assignments. They must not restore `WRITER` after an Admin revokes it, re-grant a removed `Admin`, or apply this historical grant to later-created sellers. Keep role assignments operator-controlled after the initial migration.
 
 ## Frontend — session & routing
 
@@ -106,20 +112,20 @@ New `publiclink-deployment/deploy/mysql/assign-rbac-roles.sql` (style matches `c
 - `src/api/index.js`: `refreshAuthToken` persists `data.roles` (it currently keeps only `data.roles?.[0]`).
 - `src/ProtectedRoute.js`: match when **any** of `auth.roles` is in `allowedRoles`; keep the `deniedRole` navigation state.
 - `src/App.js`:
-  - Move `/news` **out** of the `SELLER|BUYER` group into its own public `<Route>` (no `ProtectedRoute`). Reads are permit-all at the gateway and `NewsPage` already renders a `news.loginToPost` alert for anonymous visitors — the current placement contradicts the comment right above it and is exactly why Admin is bounced to `/login`.
+  - Preserve `/news` and `/news/:postUuid` as public routes outside `ProtectedRoute` (already implemented in current code). Add regression coverage for Admin access as well as anonymous browsing; only authoring controls require `WRITER`/`Admin`.
   - Add `/adminUsers` → `AdminUsersPage` inside the existing `allowedRoles={["ADMIN"]}` group.
-- `src/Header.js`: `isAdmin` from `hasAnyRole("admin","badminton_admin")`; `homeTarget` = `/adminHome` if any admin role, else `/sellerHome` if `seller`, else `/morePlan`; add a `User management` nav item (`t("header.userManagement")`) for admins.
+- `src/Header.js` and `src/page/LoginPage.js`: use the shared role-set workspace precedence defined above, never `roles[0]` alone for access or landing decisions. Keep seller plan checks for `[SELLER, WRITER]` and let writer-only accounts land on `/news`. Add a `User management` nav item (`t("header.userManagement")`) for admins.
 - `src/components/AccountMenu.js`: `isAdmin` via `hasAnyRole` instead of `userRole === "admin"`.
 
 ## Frontend — Admin user management page
 
 New `src/page/AdminUsersPage.js` (route `/adminUsers`), `pubApi`-free — it uses the default `api` client with the `/publiclink` prefix exactly like `AdminHomePage` does.
 
-- Filter row: username, name, email, role (`Select` over the five authorities), status (`Select`: all / active / inactive), plus the existing 1 s debounce + Enter-to-apply pattern copied from `AdminHomePage`. `direction={{xs:"column",sm:"row"}}` + `useFlexGap`, `size="small"`, and the mobile input ergonomics the theme does not set for you (`autoCapitalize="none"`, `autoCorrect="off"`, `spellCheck={false}`, `enterKeyHint="search"` on the text filters).
+- Filter row: username, name, email, role (`Select` over the five authorities; membership in any assigned role, not primary role only), status (`Select`: all / active / inactive), plus the existing 1 s debounce + Enter-to-apply pattern copied from `AdminHomePage`. `direction={{xs:"column",sm:"row"}}` + `useFlexGap`, `size="small"`, and the mobile input ergonomics the theme does not set for you (`autoCapitalize="none"`, `autoCorrect="off"`, `spellCheck={false}`, `enterKeyHint="search"` on the text filters).
 - Table (`TableContainer` with `overscrollBehavior:"contain"`, `Table` `minWidth={900}`): Username · Name · Email · Roles (one `Chip` per role, `clickable={false}` + `onClick={() => {}}` per the MUI 7 rule, colour-coded: `Admin`/`Badminton_Admin` = `error`/`warning`, `WRITER` = `secondary`, `SELLER` = `primary`, `BUYER` = `default`) · Status (`Chip` `common.active` / `common.inactive`) · Must-change-password (`common.yes`/`common.no`) · Actions. Every empty value renders `\u2014`. `TablePagination` with `ROWS_PER_PAGE_OPTIONS`.
 - Actions column: a `Menu` on a MUI `IconButton` (≥44 px on coarse pointers via `theme.js`), items = Add role · Revoke role · Edit · Activate/Deactivate · Reset password · Remove, each `e.stopPropagation()`. No row-level `onClick`.
 - New dialogs in `src/form/`, all following the repo's submit-then-close standard (`useDelayedClose`) and the `CreateUserDialog` error-mapping shape (`errorMessage` → `message` → status → fallback):
-  - `RoleManageDialog.js` — current roles as chips with a revoke affordance + a `Select` of grantable roles and an Add button; one dialog serves both add and revoke.
+  - `RoleManageDialog.js` — display **all** assigned roles as chips, each with its own revoke action/confirmation; provide a `Select` of unassigned grantable roles plus Add. This selector chooses an additional grant, never replaces the current roles. For `user01`, show both `SELLER` and `WRITER`; revoking `WRITER` must leave `SELLER` visible and usable. Disable duplicate/pending actions, honor self/last-role/admin guards, and update both the dialog and table from the complete returned role set after success. Reload the filtered page/count so a revoked role stops matching its filter. Do not optimistically discard other roles.
   - `EditAccountDialog.js` — full name (user_schema) and email (business row); username shown read-only.
   - `RemoveAccountDialog.js` — destructive confirm requiring the admin to type the username; explains that the sign-in identity is deleted while sale history is kept.
   - `ConfirmStatusDialog.js` — activate/deactivate confirm; the deactivate copy states the account is blocked at the next login/refresh.
@@ -139,15 +145,16 @@ New `adminUsers.*` namespace (title, subtitle, filters, column headers, `roles`,
 ## Test plan
 
 Backend:
-- `user`: `AccountRoleServiceTest` — add/revoke/mirror, unknown role → 400, self-guard → 400, last-active-admin guard → 409, primary-role rewrite on revoke, `removeAccount` clears `user_role_tbl`. `UserManageControllerTest` (or `@WebFluxTest`) for the six routes' status mapping.
-- `apiGateway`: extend `JwtAuthenticationWebFilterTest` — inbound `X-User-Roles` is stripped; a valid token forwards the comma-joined value; a token without roles forwards nothing. New `ApiUserServiceTest` — multi-authority mapping, single-role fallback, `disabled=true` when `active=false`. `RefreshTokenService` — refresh refused for a deactivated account. `SecurityConfig` matcher-ordering test: `/news/api/v1/posts/x/vote` authenticated, `/news/api/v1/posts` requires `WRITER`, `/api/v1/user/manage/list` denied.
+- `user`: `AccountRoleServiceTest` — `[SELLER]` + grant `WRITER` → `[SELLER, WRITER]`; revoke `WRITER` → `[SELLER]`; duplicate grants are no-ops; concurrent grants cannot create duplicates or lose unrelated memberships. Verify secondary-role filtering and distinct-account pagination, unchanged roles after profile edits/password reset, unknown role → 400, self-guard → 400, last-active-admin guard → 409, primary-role rewrite on revoke, and `removeAccount` clears `user_role_tbl`. Cover all six manage routes' status mapping.
+- Migration: fixtures include primary and secondary sellers, inactive sellers, buyer-only accounts, and `thachnnn`. Verify preserved grants/status/credentials, every initial seller receives `WRITER`, missing `thachnnn` aborts, and rerunning after revocation does not restore a role or grant later sellers.
+- `apiGateway`: extend `JwtAuthenticationWebFilterTest` — inbound `X-User-Roles` is stripped; a valid token forwards the comma-joined value; a token without roles forwards nothing. New `ApiUserServiceTest` — multi-authority mapping, single-role fallback, `disabled=true` when `active=false`. `RefreshTokenService` — refresh refused for a deactivated account. `SecurityConfig` matcher-ordering test: `/news/api/v1/public/posts/x/vote` remains permit-all, `/news/api/v1/posts` requires `WRITER`/`Admin`, `/api/v1/user/manage/list` denied. Verify login and refresh carry every role for `[SELLER, WRITER]`.
 - `news-app`: `NewsPostDomainTest` — create refused with 403 for a caller without `admin`/`writer`.
 - `publiclink-app`: `AdminUserManageServiceTest` — enrichment merge, email-filter short-circuit, actor propagated to every call, `CallerRoleService.evict` invoked.
 
 Frontend (Jest + RTL, `PickerProvider` where a picker is rendered):
-- `authStorage` roles round-trip + fallback from a legacy session.
-- `ProtectedRoute` grants on a secondary role and still reports `deniedRole`.
-- `AdminUsersPage.test.js` — renders rows/chips/`\u2014`, add-role and revoke-role issue the right request bodies, deactivate asks for confirmation, remove requires the typed username, a failed call surfaces the mapped message.
+- `authStorage` preserves `[SELLER, WRITER]` through login, reload, and token refresh; retain fallback from a legacy session.
+- `ProtectedRoute` grants on a secondary role regardless of list order and still reports `deniedRole`; seller-plus-writer keeps seller workspace access and writer-only defaults to News.
+- `AdminUsersPage.test.js` — one user row displays both role chips, adding `WRITER` preserves `SELLER`, revoking `WRITER` preserves `SELLER`, duplicate options are unavailable, role filters match secondary roles, and failed mutations preserve existing chips. Also cover empty values, deactivate confirmation, typed-username removal, and mapped errors.
 - `NewsPage` — composer visible for `writer`/`admin`, `news.noPostPermission` for a signed-in `buyer`, `news.loginToPost` for anonymous.
 - Handler-crash regressions collect `window` `"error"` events (React 19 makes `expect(...).not.toThrow()` around `fireEvent.click` vacuous), and assertions target state changes rather than form submission.
 

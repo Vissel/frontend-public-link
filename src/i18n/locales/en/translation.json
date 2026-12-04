@@ -38,6 +38,7 @@
         "setup": "Setup",
         "morePlan": "More plan",
         "news": "News",
+        "userManagement": "Users",
         "chat": "Chat",
         "account": "Account",
         "changeAvatar": "Change avatar"
@@ -1641,12 +1642,14 @@
         "loading": "Loading…",
         "empty": "No comments yet. Be the first to comment.",
         "attach": "Attach image or file",
+        "attachmentUsage": "{{count}}/{{max}} files · {{used}} of {{total}}",
         "loginToComment": "Sign in to join the discussion.",
         "errors": {
             "load": "Could not load the comments.",
             "empty": "Write something or attach a file.",
             "tooLong": "This comment is too long.",
             "tooLarge": "A file is larger than {{max}}.",
+            "combinedSize": "Attachments together must stay under {{max}}.",
             "tooManyFiles": "At most {{max}} files per comment.",
             "filetype": "That file type is not allowed (images or standard documents only).",
             "submit": "Could not save your comment. Please try again.",
@@ -1666,6 +1669,7 @@
         "deleted": "This post was deleted.",
         "edited": "edited",
         "loginToPost": "Sign in to post and comment. Reading and liking are open to everyone.",
+        "noPostPermission": "You can read and like posts here. Publishing needs the Writer role, which an administrator can grant to your account.",
         "create": "Create post",
         "share": "Share",
         "copied": "Link copied",
@@ -1702,7 +1706,98 @@
             "tooLarge": "One of the images is larger than the 8 MB limit.",
             "filetype": "Only PNG, JPEG, WebP and GIF images are allowed.",
             "forbidden": "Please sign in to do that.",
+            "notAuthor": "Your account is not allowed to publish posts. Ask an administrator for the Writer role.",
             "title": "A title is required."
+        }
+    },
+    "roles": {
+        "admin": "Administrator",
+        "adminHint": "Full access to the workspace, plans and user management.",
+        "badmintonAdmin": "Badminton admin",
+        "badmintonAdminHint": "Administrator of the badminton product and its courts.",
+        "seller": "Seller",
+        "sellerHint": "Owns sale pages, products and bookings.",
+        "buyer": "Buyer",
+        "buyerHint": "Buys a plan and books sessions on a seller page.",
+        "writer": "Writer",
+        "writerHint": "Can publish, edit and delete news posts.",
+        "unknown": "Unknown role",
+        "unknownHint": "This value is not in the role registry, so it grants nothing."
+    },
+    "adminUsers": {
+        "title": "User management",
+        "subtitle": "Every sign-in account, the roles it holds, and its status.",
+        "accounts": "Accounts",
+        "accountsDesc": "Accounts found.",
+        "roles": "Roles",
+        "password": "Password",
+        "passwordSet": "Set",
+        "passwordPending": "Not chosen yet",
+        "actions": "Actions",
+        "actionsFor": "Actions for {{username}}",
+        "created": "Account created.",
+        "filter": {
+            "anyRole": "Any role",
+            "anyStatus": "Any status"
+        },
+        "action": {
+            "addRole": "Add / revoke roles",
+            "remove": "Remove account"
+        },
+        "role": {
+            "title": "Roles of {{username}}",
+            "current": "Current roles",
+            "addNew": "Add a role",
+            "pickRole": "Select a role",
+            "add": "Add role",
+            "removeAria": "Remove {{role}}",
+            "allHeld": "This account already holds every grantable role.",
+            "onlyOneHint": "An account must keep at least one role, so the last one cannot be revoked - grant another role first.",
+            "note": "Adding a role never removes another one, and revoking one never touches the rest. A seller can hold Seller and Writer at the same time.",
+            "addSuccess": "Granted {{role}} to {{username}}.",
+            "revokeSuccess": "Revoked {{role}} from {{username}}.",
+            "updated": "Roles updated."
+        },
+        "edit": {
+            "title": "Edit {{username}}",
+            "usernameLocked": "The username cannot be changed; it identifies the account everywhere.",
+            "emailHint": "Optional. Stored on the account's business record.",
+            "note": "The display name is updated on the sign-in account and on its business record so every list agrees.",
+            "saved": "Account updated.",
+            "errors": {
+                "nameRequired": "Please enter a name.",
+                "nameTooLong": "Name must be at most 100 characters.",
+                "emailInvalid": "Please enter a valid email address, or leave it empty."
+            }
+        },
+        "status": {
+            "label": "Status",
+            "activate": "Activate",
+            "deactivate": "Deactivate",
+            "activateTitle": "Activate {{username}}?",
+            "deactivateTitle": "Deactivate {{username}}?",
+            "activateConfirm": "The account will be able to sign in again with its current password.",
+            "deactivateConfirm": "{{username}} will not be able to sign in. Roles, password and existing sessions are kept, and an open session stops working at its next refresh.",
+            "rolesKept": "Roles kept: {{roles}}",
+            "activated": "{{username}} activated.",
+            "deactivated": "{{username}} deactivated."
+        },
+        "remove": {
+            "title": "Remove {{username}}?",
+            "warning": "This deletes the sign-in account permanently. {{username}} will not be able to log in again, and the username cannot be reused by another person.",
+            "keptNote": "Sale history, products and payment records stay intact.",
+            "confirmLabel": "Type the username to confirm",
+            "confirmHint": "Type {{username}} exactly.",
+            "confirm": "Remove account",
+            "done": "{{username}} removed."
+        },
+        "errors": {
+            "forbidden": "You do not have permission to do that.",
+            "notFound": "That account was not found. Refresh the list.",
+            "conflict": "That change is not allowed right now.",
+            "accountServiceDown": "The account service is unreachable. Please try again.",
+            "noResponse": "No answer from the server. Please check your connection.",
+            "failed": "The change could not be saved. Please try again."
         }
     }
 }

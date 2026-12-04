@@ -3,10 +3,6 @@ import {
   Alert,
   Button,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Link,
   Stack,
   Table,
@@ -26,7 +22,6 @@ import PageContainer from "../components/PageContainer";
 import SectionBlock from "../components/SectionBlock";
 import CreatePlanForm from "../form/CreatePlanForm";
 import CreateSellerPlanDialog from "../form/CreateSellerPlanDialog";
-import CreateUserDialog from "../form/CreateUserDialog";
 import PaymentLinkResultDialog from "../form/PaymentLinkResultDialog";
 import { CountdownBadge } from "../components/CountdownTimer";
 import ShareLinkQrButton from "../components/ShareLinkQrButton";
@@ -34,7 +29,6 @@ import ProductTitleEditor from "../components/ProductTitleEditor";
 import { useTranslation } from "react-i18next";
 
 const DEFAULT_ENTRY_ROWS = 10;
-const DEFAULT_USER_ROWS = 10;
 const USER_OPTION_PAGE_SIZE = 100;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25, 50];
 const SEARCH_DEBOUNCE_MS = 1000;
@@ -138,41 +132,17 @@ const AdminHomePage = () => {
   const [appliedFilterCreatedBy, setAppliedFilterCreatedBy] = useState("");
   const [appliedFilterSellerName, setAppliedFilterSellerName] = useState("");
   const [appliedFilterRequestUuid, setAppliedFilterRequestUuid] = useState("");
-  const [users, setUsers] = useState([]);
   const [userOptions, setUserOptions] = useState([]);
-  const [userPage, setUserPage] = useState(0);
-  const [userRowsPerPage, setUserRowsPerPage] = useState(DEFAULT_USER_ROWS);
-  const [userSearchText, setUserSearchText] = useState("");
-  const [userAppliedSearchText, setUserAppliedSearchText] = useState("");
-  const [filterUsername, setFilterUsername] = useState("");
-  const [filterName, setFilterName] = useState("");
-  const [filterEmail, setFilterEmail] = useState("");
-  const [filterRole, setFilterRole] = useState("");
-  const [appliedFilterUsername, setAppliedFilterUsername] = useState("");
-  const [appliedFilterName, setAppliedFilterName] = useState("");
-  const [appliedFilterEmail, setAppliedFilterEmail] = useState("");
-  const [appliedFilterRole, setAppliedFilterRole] = useState("");
-  const [userTotal, setUserTotal] = useState(0);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
-  const [userError, setUserError] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
   const [openPlanDialog, setOpenPlanDialog] = useState(false);
   const [openPlanResult, setOpenPlanResult] = useState(false);
   const [planResult, setPlanResult] = useState(null);
   const [planError, setPlanError] = useState("");
-  const [resetTarget, setResetTarget] = useState(null);
-  const [resetResult, setResetResult] = useState(null);
-  const [resetError, setResetError] = useState("");
-  const [resetting, setResetting] = useState(false);
-  const [openCreateUser, setOpenCreateUser] = useState(false);
-  // Bumped after an account is created so both the table and the seller-form
-  // options reload without the admin having to refresh the page.
-  const [userRefreshKey, setUserRefreshKey] = useState(0);
   const contextPath = "/publiclink";
   const frontendOrigin = window.location.origin;
   const previousEntrySearchRef = useRef(entryAppliedSearchText);
-  const previousUserSearchRef = useRef(userAppliedSearchText);
   const navigate = useNavigate();
   const { t } = useTranslation();
 
@@ -249,25 +219,6 @@ const AdminHomePage = () => {
   }, [filterCreatedBy, filterSellerName, filterRequestUuid]);
 
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setUserAppliedSearchText(userSearchText);
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [userSearchText]);
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setAppliedFilterUsername(filterUsername);
-      setAppliedFilterName(filterName);
-      setAppliedFilterEmail(filterEmail);
-      setAppliedFilterRole(filterRole);
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [filterUsername, filterName, filterEmail, filterRole]);
-
-  useEffect(() => {
     const loadEntries = async () => {
       try {
         setError("");
@@ -303,43 +254,10 @@ const AdminHomePage = () => {
     loadEntries();
   }, [contextPath, entryAppliedSearchText, entryPage, entryRowsPerPage, appliedFilterCreatedBy, appliedFilterSellerName, appliedFilterRequestUuid]);
 
-  useEffect(() => {
-    const loadUsers = async () => {
-      try {
-        setUserError("");
-        const { items, total } = await fetchUserPage(
-          contextPath,
-          userPage,
-          userRowsPerPage,
-          userAppliedSearchText,
-          {
-            username: appliedFilterUsername || null,
-            name: appliedFilterName || null,
-            email: appliedFilterEmail || null,
-            role: appliedFilterRole || null,
-          }
-        );
-        setUsers(items);
-        setUserTotal(total);
-      } catch (err) {
-        console.error("Failed to fetch users", err);
-        setUserError(t("adminHome.errors.fetchUsers"));
-      }
-    };
-
-    const didSearchChange =
-      previousUserSearchRef.current !== userAppliedSearchText;
-
-    if (didSearchChange && userPage !== 0) {
-      previousUserSearchRef.current = userAppliedSearchText;
-      setUserPage(0);
-      return;
-    }
-
-    previousUserSearchRef.current = userAppliedSearchText;
-    loadUsers();
-  }, [contextPath, userAppliedSearchText, userPage, userRowsPerPage, appliedFilterUsername, appliedFilterName, appliedFilterEmail, appliedFilterRole, userRefreshKey]);
-
+  // Still needed: the plan dialogs pick a seller from the business user list. The
+  // accounts table itself moved to /adminUsers, which can show and edit roles.
+  // No refresh signal is needed here, because arriving back from that screen remounts
+  // this page and reloads the options.
   useEffect(() => {
     const loadUserOptions = async () => {
       try {
@@ -351,7 +269,7 @@ const AdminHomePage = () => {
     };
 
     loadUserOptions();
-  }, [contextPath, userRefreshKey]);
+  }, [contextPath]);
 
   const handleSellerFormSuccess = async ({ message }) => {
     setSuccessMessage(message || t("adminHome.success.generated"));
@@ -400,34 +318,6 @@ const AdminHomePage = () => {
     }
   };
 
-  const handleUserSearchKeyDown = (event) => {
-    if (event.key === "Enter") {
-      setUserAppliedSearchText(userSearchText);
-    }
-  };
-
-  const handleResetPassword = async () => {
-    if (!resetTarget) return;
-    setResetting(true);
-    setResetError("");
-    setResetResult(null);
-    try {
-      const res = await api.post(`${contextPath}/admin/v1/user/resetPassword`, {
-        username: resetTarget.username,
-      });
-      setResetResult(res.data);
-    } catch (err) {
-      console.error("Reset password failed", err);
-      setResetError(
-        err?.response?.data?.errorMessage ||
-        err?.response?.data?.message ||
-        t("adminHome.errors.resetPassword")
-      );
-    } finally {
-      setResetting(false);
-    }
-  };
-
   return (
     <PageContainer maxWidth="xl">
       <Stack spacing={3}>
@@ -435,6 +325,12 @@ const AdminHomePage = () => {
           title={t("adminHome.title")}
           action={
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              <Button
+                variant="outlined"
+                onClick={() => navigate("/adminUsers")}
+              >
+                {t("adminHome.userManagement")}
+              </Button>
               <Button
                 variant="outlined"
                 onClick={() => navigate("/notification")}
@@ -691,193 +587,7 @@ const AdminHomePage = () => {
             rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
           />
         </SectionBlock>
-
-        <SectionBlock
-          title={t("adminHome.userList")}
-          description={`${t("adminHome.userListDesc")} ${t("adminHome.total")} ${userTotal}.`}
-          action={
-            <Button
-              variant="contained"
-              onClick={() => {
-                setUserError("");
-                setOpenCreateUser(true);
-              }}
-            >
-              {t("adminHome.createUser.button")}
-            </Button>
-          }
-        >
-          {userError && <Alert severity="error">{userError}</Alert>}
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-            <TextField
-              label={t("adminHome.username")}
-              size="small"
-              value={filterUsername}
-              onChange={(e) => setFilterUsername(e.target.value)}
-              onKeyDown={handleUserSearchKeyDown}
-              fullWidth
-            />
-            <TextField
-              label={t("adminHome.name")}
-              size="small"
-              value={filterName}
-              onChange={(e) => setFilterName(e.target.value)}
-              onKeyDown={handleUserSearchKeyDown}
-              fullWidth
-            />
-            <TextField
-              label={t("adminHome.email")}
-              size="small"
-              value={filterEmail}
-              onChange={(e) => setFilterEmail(e.target.value)}
-              onKeyDown={handleUserSearchKeyDown}
-              fullWidth
-            />
-            <TextField
-              label={t("adminHome.role")}
-              size="small"
-              value={filterRole}
-              onChange={(e) => setFilterRole(e.target.value)}
-              onKeyDown={handleUserSearchKeyDown}
-              fullWidth
-            />
-            <TextField
-              label={t("adminHome.searchUsers")}
-              placeholder={t("adminHome.searchPlaceholder")}
-              value={userSearchText}
-              onChange={(event) => setUserSearchText(event.target.value)}
-              onKeyDown={handleUserSearchKeyDown}
-              size="small"
-              fullWidth
-            />
-          </Stack>
-          <TableContainer
-            sx={{
-              overflowX: "auto",
-              maxHeight: 360,
-            }}
-          >
-            <Table stickyHeader sx={{ minWidth: 640 }}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t("adminHome.username")}</TableCell>
-                  <TableCell>{t("adminHome.name")}</TableCell>
-                  <TableCell>{t("adminHome.email")}</TableCell>
-                  <TableCell>{t("adminHome.role")}</TableCell>
-                  <TableCell align="right">{t("adminHome.action")}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {users.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} align="center">
-                      {t("adminHome.noUsers")}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  users.map((user, idx) => (
-                    <TableRow key={`${user.username || "user"}-${idx}`} hover>
-                      <TableCell>{user.username || "-"}</TableCell>
-                      <TableCell>{user.name || "-"}</TableCell>
-                      <TableCell>{user.email || "-"}</TableCell>
-                      <TableCell>
-                        <Chip
-                          size="small"
-                          color={user.role === "SELLER" ? "primary" : "default"}
-                          label={user.role || "Unknown"}
-                          onClick={() => { }}
-                          clickable={false}
-                        />
-                      </TableCell>
-                      <TableCell align="right">
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={() => {
-                            setResetTarget(user);
-                            setResetResult(null);
-                            setResetError("");
-                          }}
-                        >
-                          {t("adminHome.resetPassword")}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
-          <TablePagination
-            component="div"
-            count={userTotal}
-            page={userPage}
-            onPageChange={(_, nextPage) => setUserPage(nextPage)}
-            rowsPerPage={userRowsPerPage}
-            onRowsPerPageChange={(event) => {
-              setUserRowsPerPage(Number(event.target.value));
-              setUserPage(0);
-            }}
-            rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
-          />
-        </SectionBlock>
       </Stack>
-
-      {/* Admin-created account: the dialog returns a single-use setup link so
-          the new seller/buyer sets their own password. */}
-      <CreateUserDialog
-        open={openCreateUser}
-        onClose={() => setOpenCreateUser(false)}
-        onSuccess={() => setUserRefreshKey((prev) => prev + 1)}
-      />
-
-      {/* Admin-triggered password reset: invalidates the account's password
-          and returns a single-use setup link to forward to the user. */}
-      <Dialog open={Boolean(resetTarget)} onClose={resetting ? undefined : () => setResetTarget(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>
-          {t("adminHome.resetPasswordTitle", { username: resetTarget?.username || "" })}
-        </DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
-            {resetError && <Alert severity="error">{resetError}</Alert>}
-            {resetResult ? (
-              <>
-                <Alert severity="success">{t("adminHome.resetPasswordSuccess")}</Alert>
-                <TextField
-                  label={t("adminHome.setupLink")}
-                  value={resetResult.setupLink || ""}
-                  fullWidth
-                  multiline
-                  rows={2}
-                  InputProps={{ readOnly: true }}
-                />
-                <Button
-                  variant="outlined"
-                  onClick={() => handleCopyText(`reset-${resetResult.username}`, resetResult.setupLink)}
-                  sx={{ alignSelf: "flex-start" }}
-                >
-                  {copiedKey === `reset-${resetResult.username}` ? t("common.copied") : t("common.copy")}
-                </Button>
-              </>
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                {t("adminHome.resetPasswordConfirm", { username: resetTarget?.username || "" })}
-              </Typography>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setResetTarget(null)} disabled={resetting}>{t("common.close")}</Button>
-          {!resetResult && (
-            <Button onClick={handleResetPassword} variant="contained" disabled={resetting}>
-              {resetting ? t("common.loading") : t("adminHome.resetPassword")}
-            </Button>
-          )}
-          {resetResult && (
-            <Button onClick={() => setResetTarget(null)} variant="contained">{t("common.done")}</Button>
-          )}
-        </DialogActions>
-      </Dialog>
     </PageContainer>
   );
 };

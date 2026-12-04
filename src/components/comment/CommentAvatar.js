@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Avatar, Tooltip } from "@mui/material";
 import { colorFromString, initialsOf } from "../../util/avatar";
+import { getAuthorDisplayName } from "../../util/commentFormat";
 import { commentFileUrl } from "../../api/commentApi";
 
 /**
@@ -18,7 +19,7 @@ const CommentAvatar = ({ username, displayName, avatarUrl, size = 40 }) => {
   const [imageFailed, setImageFailed] = useState(false);
   const src = avatarUrl ? commentFileUrl(avatarUrl) : "";
   const showImage = Boolean(src) && !imageFailed;
-  const tooltip = displayName || username || "";
+  const tooltip = getAuthorDisplayName(displayName, username);
 
   return (
     <Tooltip title={tooltip}>
@@ -41,7 +42,7 @@ const CommentAvatar = ({ username, displayName, avatarUrl, size = 40 }) => {
               bgcolor: colorFromString(username || tooltip),
             }}
           >
-            {initialsOf(displayName || username)}
+            {initialsOf(tooltip)}
           </Avatar>
         )}
       </span>

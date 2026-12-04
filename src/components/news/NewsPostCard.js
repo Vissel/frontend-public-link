@@ -3,7 +3,7 @@ import { Box, Card, Chip, Stack, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import CommentAvatar from "../comment/CommentAvatar";
-import { formatCommentDateTime } from "../../util/commentFormat";
+import { formatCommentDateTime, getAuthorDisplayName } from "../../util/commentFormat";
 import NewsImageCollage from "./NewsImageCollage";
 import ShareButton from "./ShareButton";
 import VoteBar from "./VoteBar";
@@ -61,7 +61,7 @@ const NewsPostCard = ({ post, variant = "news", onPostChange }) => {
                     />
                     <Box sx={{ minWidth: 0 }}>
                         <Typography variant="subtitle2" noWrap>
-                            {post.authorDisplayName || post.authorUsername}
+                            {getAuthorDisplayName(post.authorDisplayName, post.authorUsername) || "\u2014"}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
                             {formatCommentDateTime(post.createdAt)}

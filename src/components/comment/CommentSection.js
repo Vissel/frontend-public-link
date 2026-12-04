@@ -253,8 +253,20 @@ const CommentSection = ({ targetType, targetId, title, showTitle = true, limit =
 /** Map a write failure's server status onto a localised reason. */
 const writeErrorMessage = (e, t) => {
   const status = e?.response?.status;
+  const code = e?.response?.data?.code;
+  // The attachment-limit endpoints answer with a stable code the composer maps
+  // to the exact rule that broke, so prefer it over the bare status.
+  if (code === "COMMENT_ATTACHMENT_COUNT_EXCEEDED") {
+    return t("comment.errors.tooManyFiles", { max: e?.response?.data?.limits?.maxAttachments ?? 3 });
+  }
+  if (code === "COMMENT_ATTACHMENT_BYTES_EXCEEDED") {
+    return t("comment.errors.combinedSize", { max: "1 MB" });
+  }
+  if (code === "COMMENT_ATTACHMENT_TYPE_UNSUPPORTED") {
+    return t("comment.errors.filetype");
+  }
   if (status === 401 || status === 403) return t("comment.errors.forbidden");
-  if (status === 413) return t("comment.errors.tooLarge", { max: "10 MB" });
+  if (status === 413) return t("comment.errors.combinedSize", { max: "1 MB" });
   if (status === 415) return t("comment.errors.filetype");
   return t("comment.errors.submit");
 };

@@ -1,4 +1,27 @@
-import { buildCommentTree, formatCommentDateTime } from "./commentFormat";
+import { buildCommentTree, formatCommentDateTime, getAuthorDisplayName } from "./commentFormat";
+
+describe("getAuthorDisplayName", () => {
+  it("prefers the trimmed full name without changing its internal spacing or accents", () => {
+    expect(getAuthorDisplayName(" \tNguyễn  Văn An\n", "login123")).toBe("Nguyễn  Văn An");
+  });
+
+  it.each([undefined, null, "", " \t\n\u00a0"])(
+    "falls back to the trimmed username when the full name is %p",
+    (displayName) => {
+      expect(getAuthorDisplayName(displayName, " writerA ")).toBe("writerA");
+    }
+  );
+
+  it("does not require a username when a full name is present", () => {
+    expect(getAuthorDisplayName(" Alice Writer ")).toBe("Alice Writer");
+  });
+
+  it("returns an empty name when neither value is available", () => {
+    expect(getAuthorDisplayName()).toBe("");
+    expect(getAuthorDisplayName(null, null)).toBe("");
+    expect(getAuthorDisplayName(" \t", " \n")).toBe("");
+  });
+});
 
 describe("buildCommentTree", () => {
   it("nests a reply under its parent and roots orphans at the top", () => {

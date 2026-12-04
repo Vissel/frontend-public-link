@@ -1,5 +1,11 @@
 import dayjs from "dayjs";
 
+/** Display only: ownership and API requests must still use authorUsername. */
+export const getAuthorDisplayName = (displayName, username) => {
+  const fullName = typeof displayName === "string" ? displayName.trim() : "";
+  return fullName || (typeof username === "string" ? username.trim() : "");
+};
+
 /**
  * Comment display helpers.
  *

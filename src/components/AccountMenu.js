@@ -19,6 +19,7 @@ import api from "../api";
 import { useAuth } from "../AuthContext";
 import { colorFromString, initialsOf } from "../util/avatar";
 import { getUnreadTotal, subscribeUnread } from "../util/chatUnread";
+import { ROLE } from "../util/roles";
 import AvatarDialog from "./AvatarDialog";
 
 // Hover opens after a short dwell (so a pass across the header never pops the
@@ -58,8 +59,12 @@ const avatarBadgeSx = {
 const AccountMenu = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { auth, logout, username, userRole } = useAuth();
-  const isAdmin = String(userRole || "").toLowerCase() === "admin";
+  const { auth, hasRole, logout, username, userRole } = useAuth();
+  // Read from the whole role set so a seller who was granted Admin gets the chat
+  // console too. Deliberately the plain admin role only, matching what this menu
+  // checked before: widening it to Badminton_Admin would also disable the own-account
+  // entry below for those accounts, which is a separate decision.
+  const isAdmin = hasRole(ROLE.ADMIN);
   // Written by ChatNotifier, which owns the live stream. Read here so the unread
   // total stays visible now that the Chat entry lives inside this menu.
   const unreadChat = useSyncExternalStore(subscribeUnread, getUnreadTotal, getUnreadTotal);

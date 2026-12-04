@@ -13,6 +13,7 @@ import { useAuth } from "../AuthContext";
 import CardWrapper from "../components/CardWrapper";
 import PageContainer from "../components/PageContainer";
 import api, { pubApi } from "../api";
+import { ADMIN_ROLES, ROLE, landingRouteFor } from "../util/roles";
 import JSEncrypt from "jsencrypt";
 import { useTranslation } from "react-i18next";
 
@@ -113,8 +114,14 @@ const LoginPage = () => {
           return;
         }
         const primaryRole = normalizeRole(authData?.userRole);
+        // Capability comes from the whole set, landing comes from its precedence.
+        // A seller who was also granted admin must reach the admin workspace, and
+        // reading only the primary role would send them to the seller one.
+        const sessionRoles = Array.isArray(authData?.roles) ? authData.roles : [];
+        const isAdmin = sessionRoles.some((role) => ADMIN_ROLES.includes(role));
+        const isSeller = sessionRoles.includes(ROLE.SELLER) || primaryRole === "seller";
 
-        if (primaryRole === "admin") {
+        if (isAdmin) {
           navigate("/adminHome");
           return;
         }
@@ -125,8 +132,12 @@ const LoginPage = () => {
         // Only sellers have a workspace. Any other role - a buyer created for a
         // yoga plan, for instance - goes straight back to where they came from,
         // or to the plan screen, which every non-admin account may open.
-        if (primaryRole !== "seller") {
-          navigate(isInternalPath(nextParam) ? nextParam : "/morePlan");
+        if (!isSeller) {
+          navigate(isInternalPath(nextParam) ? nextParam : landingRouteFor({
+            roles: sessionRoles,
+            userRole: primaryRole,
+            isAuthenticated: true,
+          }));
           return;
         }
         if (await hasUsablePlan()) {

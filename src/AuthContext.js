@@ -24,7 +24,9 @@ const normalizeAuthData = (data = {}, fallback = {}) => {
     : data.role
       ? [data.role]
       : [];
-  const roles = rawRoles.map(normalizeRole).filter(Boolean);
+  // Order matters and the backend guarantees it: the primary role arrives first, so
+  // roles[0] is what workspace routing used to read out of the single field.
+  const roles = [...new Set(rawRoles.map(normalizeRole).filter(Boolean))];
   const userRole = roles[0] || normalizeRole(data.role);
 
   return {
@@ -42,6 +44,7 @@ export const AuthProvider = ({ children }) => {
     return {
       auth: null,
       isAuthenticated: false,
+      roles: [],
       userRole: "anonymoususer",
       username: "anonymousUser",
     };
@@ -63,6 +66,7 @@ export const AuthProvider = ({ children }) => {
           username: storedAuth.username,
         },
         isAuthenticated: true,
+        roles: storedAuth.roles,
         userRole: storedAuth.userRole || "anonymoususer",
         username: storedAuth.username || "anonymousUser",
       };
@@ -71,7 +75,7 @@ export const AuthProvider = ({ children }) => {
   }, [getUnauthenticatedState]);
 
   const [authState, setAuthState] = useState(getAuthStateFromStorage);
-  const { auth, isAuthenticated, userRole, username } = authState;
+  const { auth, isAuthenticated, roles, userRole, username } = authState;
   const [loading, setLoading] = useState(false);
 
   const syncAuthState = useCallback(() => {
@@ -92,6 +96,7 @@ export const AuthProvider = ({ children }) => {
     const loginTime = storeAuth({
       refreshToken: normalized.refreshToken,
       token: normalized.token,
+      roles: normalized.roles,
       userRole: normalized.userRole,
       username: normalized.username,
     });
@@ -106,6 +111,7 @@ export const AuthProvider = ({ children }) => {
         username: normalized.username,
       },
       isAuthenticated: true,
+      roles: normalized.roles,
       userRole: normalized.userRole || "anonymoususer",
       username: normalized.username || "anonymousUser",
     });
@@ -136,14 +142,35 @@ export const AuthProvider = ({ children }) => {
     setAuthState(getUnauthenticatedState());
   };
 
+  /**
+   * Whether the session holds a role.
+   *
+   * Written against the whole set rather than `userRole`, because an account can now
+   * be a seller AND a writer: testing only the primary role makes a capability appear
+   * missing whenever it was granted as the second one. Names are compared
+   * normalised, so callers pass "writer" / "admin".
+   */
+  const hasRole = useCallback(
+    (role) => normalizeRole(role) !== "" && roles.includes(normalizeRole(role)),
+    [roles]
+  );
+
+  const hasAnyRole = useCallback(
+    (candidates = []) => candidates.some((role) => hasRole(role)),
+    [hasRole]
+  );
+
   return (
     <AuthContext.Provider
       value={{
         auth,
+        hasAnyRole,
+        hasRole,
         isAuthenticated,
         loading,
         login,
         logout,
+        roles,
         userRole,
         username,
       }}

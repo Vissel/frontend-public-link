@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import CommentAvatar from "./CommentAvatar";
 import CommentComposer from "./CommentComposer";
 import { commentFileUrl } from "../../api/commentApi";
-import { formatCommentDateTime } from "../../util/commentFormat";
+import { formatCommentDateTime, getAuthorDisplayName } from "../../util/commentFormat";
 import { formatChatBytes } from "../../util/useChatAttachmentDraft";
 
 const FileSvgIcon = (props) => (
@@ -109,6 +109,9 @@ const CommentItem = ({
   const [editing, setEditing] = useState(false);
   const isAuthor = Boolean(currentUser) && currentUser === comment.authorUsername;
   const working = workingUuid === comment.uuid;
+  const authorName = getAuthorDisplayName(comment.authorDisplayName, comment.authorUsername);
+  // The API resolves the reply target's full name, including historical entries.
+  const replyToName = getAuthorDisplayName(comment.replyToName);
 
   const handleReplySubmit = (payload) => {
     onReply(comment, payload);
@@ -135,7 +138,7 @@ const CommentItem = ({
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Stack direction="row" spacing={1} alignItems="baseline" sx={{ flexWrap: "wrap" }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-              {comment.authorDisplayName || comment.authorUsername}
+              {authorName || "\u2014"}
             </Typography>
             <Typography variant="caption" color="text.secondary">
               {formatCommentDateTime(comment.createdAt)}
@@ -147,9 +150,9 @@ const CommentItem = ({
             ) : null}
           </Stack>
 
-          {comment.replyToName ? (
+          {replyToName ? (
             <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-              {t("comment.replyingTo", { name: comment.replyToName })}
+              {t("comment.replyingTo", { name: replyToName })}
             </Typography>
           ) : null}
 

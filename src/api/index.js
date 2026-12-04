@@ -128,12 +128,19 @@ const refreshAuthToken = async () => {
   );
 
   const data = response.data;
+  const previous = getStoredAuth();
+  // Every role, not just the first: a refresh is how a newly granted WRITER reaches
+  // the browser without a logout, and keeping only roles[0] would leave the UI
+  // showing the pre-change capability set until the session was rebuilt.
+  const roles =
+    Array.isArray(data.roles) && data.roles.length ? data.roles : previous.roles;
 
   storeAuth({
     token: data.accessToken,
     refreshToken: data.refreshToken,
-    userRole: data.roles?.[0] || getStoredAuth().userRole || "",
-    username: data.username || getStoredAuth().username || "",
+    roles,
+    userRole: roles?.[0] || previous.userRole || "",
+    username: data.username || previous.username || "",
   });
 
   return data.accessToken;

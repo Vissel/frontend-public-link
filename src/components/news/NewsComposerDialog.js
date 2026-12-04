@@ -136,7 +136,12 @@ const NewsComposerDialog = ({ open, onClose, isAdmin = false, existing = null, o
       const status = e?.response?.status;
       if (status === 413) setError(t("news.errors.tooLarge"));
       else if (status === 415) setError(t("news.errors.filetype"));
-      else if (status === 401 || status === 403) setError(t("news.errors.forbidden"));
+      // 401 and 403 mean different things now that authoring needs a role: the first
+      // is a session that lapsed, the second is a signed-in account that simply may not
+      // publish. Telling a writer-less buyer to "please sign in" sends them to log in
+      // again and get refused a second time.
+      else if (status === 401) setError(t("news.errors.forbidden"));
+      else if (status === 403) setError(t("news.errors.notAuthor"));
       else setError(t("news.errors.submit"));
     } finally {
       setSubmitting(false);

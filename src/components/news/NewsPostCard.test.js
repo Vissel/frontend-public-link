@@ -25,15 +25,14 @@ jest.mock("../../AuthContext", () => ({
     useAuth: () => ({ isAuthenticated: true, username: "writerA", userRole: "seller", auth: {} }),
 }));
 
-// The real CommentAvatar reaches the comment service through axios, which
-// Jest cannot transform (ESM); the card renders the name itself, so the
-// stub only stands in for the picture.
-jest.mock("../comment/CommentAvatar", () => {
-    const React = require("react");
-    return () => React.createElement("span", { "data-testid": "avatar" });
-});
+// Exercise the real avatar (including its tooltip) without importing axios.
+jest.mock("../../api/commentApi", () => ({
+    commentFileUrl: (relative) => `http://gateway.test${relative}`,
+    fetchAuthorAvatar: jest.fn(),
+}));
 
 const { votePost } = jest.requireMock("../../api/newsApi");
+const { fetchAuthorAvatar } = jest.requireMock("../../api/commentApi");
 
 const buildPost = (overrides = {}) => ({
     uuid: "aaaa-1111",
@@ -83,6 +82,11 @@ beforeAll(async () => {
 beforeEach(() => {
     votePost.mockClear();
     mockNavigate.mockClear();
+    fetchAuthorAvatar.mockClear();
+});
+
+afterEach(() => {
+    expect(fetchAuthorAvatar).not.toHaveBeenCalled();
 });
 
 describe("NewsPostCard", () => {
@@ -92,6 +96,47 @@ describe("NewsPostCard", () => {
         expect(screen.getByText("Accidentally overheard a great release")).toBeInTheDocument();
         expect(screen.getByText("Alice Writer")).toBeInTheDocument();
         expect(screen.getByText("3 comments")).toBeInTheDocument();
+    });
+
+    it.each(["NEWS", "GUIDELINE"])(
+        "%s prefers the trimmed full name in the label, image alt and tooltip",
+        async (type) => {
+            renderCard(buildPost({ type, authorDisplayName: " \tAlice Writer\n" }));
+
+            expect(screen.getByText("Alice Writer").textContent).toBe("Alice Writer");
+            expect(screen.queryByText("writerA")).not.toBeInTheDocument();
+            const avatar = screen.getByRole("img", { name: "Alice Writer" });
+            expect(avatar).toHaveAttribute("alt", "Alice Writer");
+            // Image identity remains the username, never the visible full name.
+            expect(avatar).toHaveAttribute("src", "http://gateway.test/comment/api/v1/public/avatar/writerA");
+            fireEvent.mouseOver(avatar);
+            expect((await screen.findByRole("tooltip")).textContent).toBe("Alice Writer");
+        }
+    );
+
+    it.each([undefined, null, "", " \t\n"])(
+        "falls back to the username in the label and tooltip when the full name is %p",
+        async (authorDisplayName) => {
+            renderCard(buildPost({ authorDisplayName }));
+
+            expect(screen.getByText("writerA").textContent).toBe("writerA");
+            const avatar = screen.getByRole("img", { name: "writerA" });
+            expect(avatar).toHaveAttribute("alt", "writerA");
+            fireEvent.mouseOver(avatar);
+            expect((await screen.findByRole("tooltip")).textContent).toBe("writerA");
+        }
+    );
+
+    it.each([
+        [" Alice Writer ", "Alice Writer", "AW"],
+        [" \t ", "writerA", "WR"],
+    ])("keeps the resolved name and initials after an avatar error for %p", async (authorDisplayName, name, initials) => {
+        renderCard(buildPost({ authorDisplayName }));
+
+        fireEvent.error(screen.getByRole("img", { name }));
+        const fallback = await screen.findByText(initials);
+        fireEvent.mouseOver(fallback);
+        expect((await screen.findByRole("tooltip")).textContent).toBe(name);
     });
 
     it("upvote updates the score optimistically without a handler crash", async () => {

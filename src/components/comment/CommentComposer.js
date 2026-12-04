@@ -11,7 +11,6 @@ import {
   Typography,
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { formatChatBytes } from "../../util/useChatAttachmentDraft";
 
 const AttachSvgIcon = (props) => (
   <SvgIcon {...props} viewBox="0 0 24 24">
@@ -19,9 +18,13 @@ const AttachSvgIcon = (props) => (
   </SvgIcon>
 );
 
-const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-const FILE_MAX_BYTES = 10 * 1024 * 1024;
-const MAX_ATTACHMENTS = 4;
+// Aggregate attachment rule, mirroring CommentAttachmentPolicy on the server:
+// at most 3 files whose COMBINED raw size stays under 1 MB (decimal, 1 000 000
+// bytes; multipart framing excluded). The server re-checks and refuses earlier
+// uploads that were valid under the old per-file 5/10 MB limits — those stay
+// readable but no new over-limit comment can be posted.
+const MAX_FILES = 3;
+const MAX_TOTAL_BYTES = 1_000_000;
 const ALLOWED_EXTENSIONS = [
   "png", "jpg", "jpeg", "webp", "gif",
   "pdf", "txt", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
@@ -31,13 +34,33 @@ const extensionOf = (name = "") => {
   const dot = name.lastIndexOf(".");
   return dot < 0 || dot === name.length - 1 ? "" : name.slice(dot + 1).toLowerCase();
 };
-const isImage = (file) =>
-  String(file.type || "").startsWith("image/") || ["png", "jpg", "jpeg", "webp", "gif"].includes(extensionOf(file.name));
+const isAllowedFile = (file) =>
+  ALLOWED_EXTENSIONS.includes(extensionOf(file.name))
+  || String(file.type || "").startsWith("image/");
+
+const isImageFile = (file) =>
+  ["png", "jpg", "jpeg", "webp", "gif"].includes(extensionOf(file.name))
+  || String(file.type || "").startsWith("image/");
+
+// Decimal units so 1 000 000 renders as "1 MB", never the "0 MB"/"977 KB" a
+// binary formatter gives for the same product limit.
+const formatBytes = (size) => {
+  const bytes = Number(size || 0);
+  if (bytes >= 1_000_000) {
+    const mb = bytes / 1_000_000;
+    return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+  }
+  if (bytes >= 1000) {
+    return `${Math.round(bytes / 1000)} KB`;
+  }
+  return `${bytes} B`;
+};
 
 /**
  * Comment / reply composer: a multiline box, an attach button (allow-listed
- * types, 5 MB images / 10 MB documents, at most 4 files — the same surface the
- * backend re-validates), thumbnail previews, and a submit that emits FormData.
+ * types, at most 3 files whose combined size stays under 1 MB — the same
+ * aggregate surface the backend re-validates), thumbnail previews, and a submit
+ * that emits FormData.
  *
  * When the visitor is not signed in, the composer is replaced by a hint: reads
  * are public but only a signed-in user may post. The parent owns the actual
@@ -58,30 +81,35 @@ const CommentComposer = ({
   const [error, setError] = useState("");
   const inputRef = useRef(null);
 
+  const totalBytes = files.reduce((sum, file) => sum + (file.size || 0), 0);
+
   const addFiles = (incoming) => {
     const list = Array.from(incoming || []);
     if (!list.length) return;
-    const merged = [...files];
-    for (const file of list) {
-      if (merged.length >= MAX_ATTACHMENTS) {
-        setError(t("comment.errors.tooManyFiles", { max: MAX_ATTACHMENTS }));
-        break;
-      }
-      if (!ALLOWED_EXTENSIONS.includes(extensionOf(file.name))) {
-        setError(t("comment.errors.filetype"));
-        continue;
-      }
-      const cap = isImage(file) ? IMAGE_MAX_BYTES : FILE_MAX_BYTES;
-      if (file.size > cap) {
-        setError(t("comment.errors.tooLarge", { max: formatChatBytes(cap) }));
-        continue;
-      }
-      merged.push(file);
+    // Atomic per batch: an invalid selection adds nothing and keeps the prior
+    // picks, so the composer can never hold a set the server would refuse.
+    if (files.length + list.length > MAX_FILES) {
+      setError(t("comment.errors.tooManyFiles", { max: MAX_FILES }));
+      return;
     }
-    setFiles(merged);
+    const invalidType = list.find((file) => !isAllowedFile(file));
+    if (invalidType) {
+      setError(t("comment.errors.filetype"));
+      return;
+    }
+    const incomingBytes = list.reduce((sum, file) => sum + (file.size || 0), 0);
+    if (totalBytes + incomingBytes > MAX_TOTAL_BYTES) {
+      setError(t("comment.errors.combinedSize", { max: formatBytes(MAX_TOTAL_BYTES) }));
+      return;
+    }
+    setError("");
+    setFiles([...files, ...list]);
   };
 
-  const removeFile = (index) => setFiles(files.filter((_, i) => i !== index));
+  const removeFile = (index) => {
+    setFiles(files.filter((_, i) => i !== index));
+    setError("");
+  };
 
   const handleSubmit = () => {
     const trimmed = content.trim();
@@ -91,6 +119,10 @@ const CommentComposer = ({
     }
     if (trimmed.length > 5000) {
       setError(t("comment.errors.tooLong"));
+      return;
+    }
+    if (files.length > MAX_FILES || totalBytes > MAX_TOTAL_BYTES) {
+      setError(t("comment.errors.combinedSize", { max: formatBytes(MAX_TOTAL_BYTES) }));
       return;
     }
     setError("");
@@ -118,16 +150,26 @@ const CommentComposer = ({
       />
 
       {files.length > 0 && (
-        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-          {files.map((file, index) => (
-            <Chip
-              key={`${file.name}-${index}`}
-              size="small"
-              label={`${file.name} · ${formatChatBytes(file.size)}`}
-              onDelete={() => removeFile(index)}
-              onClick={isImage(file) ? () => window.open(URL.createObjectURL(file), "_blank", "noopener,noreferrer") : undefined}
-            />
-          ))}
+        <Stack spacing={0.5}>
+          <Typography variant="caption" color="text.secondary">
+            {t("comment.attachmentUsage", {
+              count: files.length,
+              max: MAX_FILES,
+              used: formatBytes(totalBytes),
+              total: formatBytes(MAX_TOTAL_BYTES),
+            })}
+          </Typography>
+          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
+            {files.map((file, index) => (
+              <Chip
+                key={`${file.name}-${index}`}
+                size="small"
+                label={`${file.name} · ${formatBytes(file.size)}`}
+                onDelete={() => removeFile(index)}
+                onClick={isImageFile(file) ? () => window.open(URL.createObjectURL(file), "_blank", "noopener,noreferrer") : undefined}
+              />
+            ))}
+          </Stack>
         </Stack>
       )}
 
@@ -143,7 +185,7 @@ const CommentComposer = ({
             <IconButton
               size="small"
               onClick={() => inputRef.current?.click()}
-              disabled={disabled || working || files.length >= MAX_ATTACHMENTS}
+              disabled={disabled || working || files.length >= MAX_FILES}
             >
               <AttachSvgIcon fontSize="small" />
             </IconButton>
@@ -154,6 +196,7 @@ const CommentComposer = ({
           type="file"
           hidden
           multiple
+          data-testid="comment-file-input"
           accept={ALLOWED_EXTENSIONS.map((ext) => `.${ext}`).join(",")}
           onChange={(e) => {
             addFiles(e.target.files);

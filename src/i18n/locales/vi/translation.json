@@ -38,6 +38,7 @@
         "setup": "Cài đặt",
         "morePlan": "Gói bán hàng",
         "news": "Tin tức",
+        "userManagement": "Người dùng",
         "chat": "Chat",
         "account": "Tài khoản",
         "changeAvatar": "Đổi ảnh đại diện"
@@ -1641,12 +1642,14 @@
         "loading": "Đang tải…",
         "empty": "Chưa có bình luận. Hãy là người đầu tiên.",
         "attach": "Đính kèm ảnh hoặc tệp",
+        "attachmentUsage": "{{count}}/{{max}} tệp · {{used}} / {{total}}",
         "loginToComment": "Đăng nhập để tham gia thảo luận.",
         "errors": {
             "load": "Không tải được bình luận.",
             "empty": "Hãy viết gì đó hoặc đính kèm một tệp.",
             "tooLong": "Bình luận quá dài.",
             "tooLarge": "Một tệp vượt quá {{max}}.",
+            "combinedSize": "Tổng các tệp đính kèm phải nhỏ hơn {{max}}.",
             "tooManyFiles": "Tối đa {{max}} tệp mỗi bình luận.",
             "filetype": "Loại tệp không được phép (chỉ ảnh hoặc tài liệu thông dụng).",
             "submit": "Không lưu được bình luận. Vui lòng thử lại.",
@@ -1666,6 +1669,7 @@
         "deleted": "Bài viết đã bị xóa.",
         "edited": "đã sửa",
         "loginToPost": "Đăng nhập để đăng bài và bình luận. Bạn vẫn có thể đọc và thích mà không cần tài khoản.",
+        "noPostPermission": "Bạn vẫn có thể đọc và thích bài viết ở đây. Muốn đăng bài cần có vai Người viết, quản trị viên có thể cấp cho tài khoản của bạn.",
         "create": "Đăng bài",
         "share": "Chia sẻ",
         "copied": "Đã sao chép liên kết",
@@ -1702,7 +1706,98 @@
             "tooLarge": "Một ảnh vượt quá giới hạn 8 MB.",
             "filetype": "Chỉ chấp nhận ảnh PNG, JPEG, WebP và GIF.",
             "forbidden": "Vui lòng đăng nhập để thực hiện thao tác này.",
+            "notAuthor": "Tài khoản của bạn chưa được phép đăng bài. Hãy xin quản trị viên cấp vai Người viết.",
             "title": "Vui lòng nhập tiêu đề."
+        }
+    },
+    "roles": {
+        "admin": "Quản trị viên",
+        "adminHint": "Toàn quyền với khu vực quản trị, gói thanh toán và quản lý người dùng.",
+        "badmintonAdmin": "Quản trị cầu lông",
+        "badmintonAdminHint": "Quản trị sản phẩm cầu lông và sân đặt.",
+        "seller": "Người bán",
+        "sellerHint": "Sở hữu trang bán hàng, sản phẩm và lịch đặt.",
+        "buyer": "Người mua",
+        "buyerHint": "Mua gói và đặt lịch trên trang của người bán.",
+        "writer": "Người viết",
+        "writerHint": "Được đăng, sửa và xóa bài viết tin tức.",
+        "unknown": "Vai không rõ",
+        "unknownHint": "Giá trị này không có trong danh sách vai nên không cấp quyền gì."
+    },
+    "adminUsers": {
+        "title": "Quản lý người dùng",
+        "subtitle": "Toàn bộ tài khoản đăng nhập, các vai đang có và trạng thái hoạt động.",
+        "accounts": "Tài khoản",
+        "accountsDesc": "Số tài khoản tìm thấy.",
+        "roles": "Vai trò",
+        "password": "Mật khẩu",
+        "passwordSet": "Đã đặt",
+        "passwordPending": "Chưa tự đặt",
+        "actions": "Thao tác",
+        "actionsFor": "Thao tác với {{username}}",
+        "created": "Đã tạo tài khoản.",
+        "filter": {
+            "anyRole": "Mọi vai",
+            "anyStatus": "Mọi trạng thái"
+        },
+        "action": {
+            "addRole": "Thêm / thu hồi vai",
+            "remove": "Xóa tài khoản"
+        },
+        "role": {
+            "title": "Vai trò của {{username}}",
+            "current": "Vai trò hiện tại",
+            "addNew": "Thêm một vai",
+            "pickRole": "Chọn vai trò",
+            "add": "Thêm vai",
+            "removeAria": "Thu hồi {{role}}",
+            "allHeld": "Tài khoản này đã có mọi vai trò có thể cấp.",
+            "onlyOneHint": "Mỗi tài khoản phải giữ ít nhất một vai trò, nên không thể thu hồi vai cuối cùng - hãy cấp thêm vai khác trước.",
+            "note": "Thêm vai không loại bỏ vai nào khác, và thu hồi một vai không ảnh hưởng các vai còn lại. Một người bán có thể đồng thời mang vai Người bán và Người viết.",
+            "addSuccess": "Đã cấp vai {{role}} cho {{username}}.",
+            "revokeSuccess": "Đã thu hồi vai {{role}} của {{username}}.",
+            "updated": "Đã cập nhật vai trò."
+        },
+        "edit": {
+            "title": "Sửa {{username}}",
+            "usernameLocked": "Tên đăng nhập không đổi được vì nó định danh tài khoản ở mọi nơi.",
+            "emailHint": "Không bắt buộc. Lưu trên hồ sơ kinh doanh của tài khoản.",
+            "note": "Tên hiển thị được cập nhật trên cả tài khoản đăng nhập lẫn hồ sơ kinh doanh để mọi danh sách giống nhau.",
+            "saved": "Đã cập nhật tài khoản.",
+            "errors": {
+                "nameRequired": "Vui lòng nhập tên.",
+                "nameTooLong": "Tên tối đa 100 ký tự.",
+                "emailInvalid": "Vui lòng nhập email hợp lệ, hoặc để trống."
+            }
+        },
+        "status": {
+            "label": "Trạng thái",
+            "activate": "Kích hoạt",
+            "deactivate": "Ngưng hoạt động",
+            "activateTitle": "Kích hoạt {{username}}?",
+            "deactivateTitle": "Ngưng hoạt động {{username}}?",
+            "activateConfirm": "Tài khoản sẽ đăng nhập lại được với mật khẩu hiện tại.",
+            "deactivateConfirm": "{{username}} sẽ không đăng nhập được nữa. Vai trò, mật khẩu và phiên đang mở vẫn giữ; phiên đang mở sẽ dừng ở lần làm mới token kế tiếp.",
+            "rolesKept": "Giữ nguyên vai trò: {{roles}}",
+            "activated": "Đã kích hoạt {{username}}.",
+            "deactivated": "Đã ngưng hoạt động {{username}}."
+        },
+        "remove": {
+            "title": "Xóa {{username}}?",
+            "warning": "Thao tác này xóa vĩnh viễn tài khoản đăng nhập. {{username}} không thể đăng nhập lại và tên đăng nhập không dành cho người khác dùng.",
+            "keptNote": "Lịch sử bán hàng, sản phẩm và các bản ghi thanh toán vẫn được giữ.",
+            "confirmLabel": "Gõ tên đăng nhập để xác nhận",
+            "confirmHint": "Gõ đúng {{username}}.",
+            "confirm": "Xóa tài khoản",
+            "done": "Đã xóa {{username}}."
+        },
+        "errors": {
+            "forbidden": "Bạn không có quyền thực hiện thao tác này.",
+            "notFound": "Không tìm thấy tài khoản này. Hãy tải lại danh sách.",
+            "conflict": "Thay đổi này hiện không được phép.",
+            "accountServiceDown": "Không kết nối được dịch vụ tài khoản. Vui lòng thử lại.",
+            "noResponse": "Máy chủ không phản hồi. Vui lòng kiểm tra kết nối.",
+            "failed": "Không lưu được thay đổi. Vui lòng thử lại."
         }
     }
 }

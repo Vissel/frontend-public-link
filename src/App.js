@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, useLocation } from "react-route
 import LoginPage from "./page/LoginPage";
 import ChangePasswordPage from "./page/ChangePasswordPage";
 import AdminHomePage from "./page/AdminHomePage";
+import AdminUsersPage from "./page/AdminUsersPage";
 import GenerationPage from "./page/GenerationPage";
 import SaleEnvPage from "./page/SaleUrlPage";
 import RegisterPage from "./page/RegisterPage";
@@ -214,6 +215,17 @@ function App() {
               element={
                 <Layout>
                   <SetupPage />
+                </Layout>
+              }
+            />
+            {/* Accounts and their roles. Separate from the workspace because an
+                account now holds a SET of roles, and managing it is its own job
+                with its own guards. */}
+            <Route
+              path="/adminUsers"
+              element={
+                <Layout>
+                  <AdminUsersPage />
                 </Layout>
               }
             />

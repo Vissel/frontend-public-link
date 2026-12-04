@@ -71,4 +71,58 @@ describe("per-tab auth session", () => {
         expect(stored.isExpired).toBe(false);
         expect(stored.refreshToken).toBe("r8");
     });
+
+    /**
+     * A session must survive a reload knowing ALL its roles. Storing only the first
+     * would mean a seller+writer comes back as a seller and loses the composer with no
+     * explanation, because the capability set is what the UI checks.
+     */
+    it("round-trips the whole role set through a reload", () => {
+        storeAuth({
+            token: "t1",
+            username: "user01",
+            roles: ["SELLER", "WRITER"],
+            userRole: "SELLER",
+        });
+
+        const stored = getStoredAuth();
+
+        expect(stored.roles).toEqual(["seller", "writer"]);
+        // The primary role stays first, so workspace routing is unchanged.
+        expect(stored.userRole).toBe("SELLER");
+    });
+
+    it("falls back to the single role for a session written before multi-role", () => {
+        sessionStorage.setItem(AUTH_STORAGE_KEYS.token, "t1");
+        sessionStorage.setItem(AUTH_STORAGE_KEYS.userRole, "seller");
+        sessionStorage.setItem(AUTH_STORAGE_KEYS.loginTime, String(Date.now()));
+
+        expect(getStoredAuth().roles).toEqual(["seller"]);
+    });
+
+    it("drops a ROLE_ prefix and duplicate entries rather than storing both", () => {
+        storeAuth({
+            token: "t1",
+            username: "user01",
+            roles: ["ROLE_WRITER", "writer", "SELLER"],
+        });
+
+        expect(getStoredAuth().roles).toEqual(["writer", "seller"]);
+    });
+
+    it("survives a corrupt roles value by falling back to the primary role", () => {
+        storeAuth({ token: "t1", username: "user01", userRole: "seller" });
+        sessionStorage.setItem(AUTH_STORAGE_KEYS.roles, "{not json");
+
+        expect(getStoredAuth().roles).toEqual(["seller"]);
+    });
+
+    it("clears the role set with the rest of the session", () => {
+        storeAuth({ token: "t1", username: "user01", roles: ["SELLER", "WRITER"] });
+
+        clearAuthStorage();
+
+        expect(getStoredAuth().roles).toEqual([]);
+        expect(sessionStorage.getItem(AUTH_STORAGE_KEYS.roles)).toBeNull();
+    });
 });

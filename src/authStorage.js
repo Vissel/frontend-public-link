@@ -20,6 +20,7 @@ export const AUTH_STORAGE_KEYS = {
   token: "token",
   loginTime: "loginTime",
   userRole: "userRole",
+  roles: "roles",
   username: "username",
   refreshToken: "refreshToken",
 };
@@ -29,6 +30,24 @@ export const normalizeRole = (role) =>
     .trim()
     .replace(/^ROLE_/i, "")
     .toLowerCase();
+
+/**
+ * The full role set of the session, normalised for comparison.
+ *
+ * An account can hold several roles at once (a seller who is also a writer), so a
+ * single value cannot describe what it may do. `roles` is the capability set and
+ * `userRole` stays the primary role for workspace routing, which is what every
+ * pre-multi-role reader already expects.
+ */
+export const normalizeRoles = (roles, fallbackRole) => {
+  const list = Array.isArray(roles) ? roles : roles ? [roles] : [];
+  const normalised = list.map(normalizeRole).filter(Boolean);
+  if (normalised.length > 0) {
+    return [...new Set(normalised)];
+  }
+  const fallback = normalizeRole(fallbackRole);
+  return fallback ? [fallback] : [];
+};
 
 // sessionStorage can throw in some privacy modes; fall back to a page-lifetime
 // map so the app still works, just without surviving a reload.
@@ -82,17 +101,41 @@ export const storeAuth = ({
   refreshToken = "",
   token = "",
   userRole = "",
+  roles = null,
   username = "",
 }) => {
   write(AUTH_STORAGE_KEYS.token, token);
   write(AUTH_STORAGE_KEYS.loginTime, loginTime);
   write(AUTH_STORAGE_KEYS.userRole, userRole);
+  // JSON rather than a delimited string: a role value may one day contain one, and
+  // an empty array must not read back as "no roles" from a blank string.
+  const roleSet = normalizeRoles(roles && roles.length ? roles : userRole);
+  write(AUTH_STORAGE_KEYS.roles, roleSet.length ? JSON.stringify(roleSet) : "");
   write(AUTH_STORAGE_KEYS.username, username);
   write(AUTH_STORAGE_KEYS.refreshToken, refreshToken);
   purgeLegacyLocalSession();
 
   window.dispatchEvent(new Event(AUTH_STATE_EVENT));
   return loginTime;
+};
+
+const readRoles = (userRole) => {
+  const raw = read(AUTH_STORAGE_KEYS.roles);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      const normalised = normalizeRoles(parsed);
+      if (normalised.length) {
+        return normalised;
+      }
+    } catch {
+      // Unreadable JSON means a session written by a different build; falling back
+      // to the single stored role keeps the user signed in rather than logging them
+      // out over a storage detail.
+    }
+  }
+  // Sessions written before multi-role stored only userRole.
+  return normalizeRoles(null, userRole);
 };
 
 export const getStoredAuth = () => {
@@ -113,7 +156,7 @@ export const getStoredAuth = () => {
     isExpired,
     loginTime,
     refreshToken,
-    roles: [userRole].filter(Boolean),
+    roles: readRoles(userRole),
     token,
     userRole,
     username: read(AUTH_STORAGE_KEYS.username),

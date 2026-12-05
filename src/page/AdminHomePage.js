@@ -22,6 +22,7 @@ import PageContainer from "../components/PageContainer";
 import SectionBlock from "../components/SectionBlock";
 import CreatePlanForm from "../form/CreatePlanForm";
 import CreateSellerPlanDialog from "../form/CreateSellerPlanDialog";
+import PlanCatalogManageDialog from "../form/PlanCatalogManageDialog";
 import PaymentLinkResultDialog from "../form/PaymentLinkResultDialog";
 import { CountdownBadge } from "../components/CountdownTimer";
 import ShareLinkQrButton from "../components/ShareLinkQrButton";
@@ -137,6 +138,9 @@ const AdminHomePage = () => {
   const [successMessage, setSuccessMessage] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
   const [openPlanDialog, setOpenPlanDialog] = useState(false);
+  // Catalog switchboard: activate/deactivate and show/hide of the plan entries
+  // themselves, for every account.
+  const [openCatalogDialog, setOpenCatalogDialog] = useState(false);
   const [openPlanResult, setOpenPlanResult] = useState(false);
   const [planResult, setPlanResult] = useState(null);
   const [planError, setPlanError] = useState("");
@@ -325,12 +329,12 @@ const AdminHomePage = () => {
           title={t("adminHome.title")}
           action={
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-              <Button
+              {/* <Button
                 variant="outlined"
                 onClick={() => navigate("/adminUsers")}
               >
                 {t("adminHome.userManagement")}
-              </Button>
+              </Button> */}
               <Button
                 variant="outlined"
                 onClick={() => navigate("/notification")}
@@ -347,6 +351,17 @@ const AdminHomePage = () => {
                 }}
               >
                 {t("adminHome.createPaymentPlan")}
+              </Button>
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  setSuccessMessage("");
+                  setPlanError("");
+                  setPlanResult(null);
+                  setOpenCatalogDialog(true);
+                }}
+              >
+                {t("planCatalog.action")}
               </Button>
               <Button
                 variant="contained"
@@ -390,6 +405,12 @@ const AdminHomePage = () => {
             setPlanError(message);
             setOpenPlanResult(true);
           }}
+        />
+
+        {/* The plan catalog itself: which entries are usable and which are shown */}
+        <PlanCatalogManageDialog
+          open={openCatalogDialog}
+          onClose={() => setOpenCatalogDialog(false)}
         />
         <PaymentLinkResultDialog
           open={openPlanResult}

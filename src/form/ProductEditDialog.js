@@ -11,17 +11,21 @@ import {
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { pubApi } from "../api/index";
+import { buildProductMediaPayload } from "../api/productMediaApi";
 import useDelayedClose from "../hooks/useDelayedClose";
 import ProductMediaEditor from "./ProductMediaEditor";
-import { readFileAsBase64 } from "../util/productMedia";
 
 /**
  * Seller product editor (name, price, stock, unit, pictures) shared by the
  * sale page and the admin environment detail page. Authorization lives on the
  * server: the endpoint validates the link token, so whoever can open the page
  * in a managing role can save through it.
+ *
+ * `requestUuid` is the environment the new picture files are uploaded against:
+ * the server only lets a product adopt a file that was uploaded for its own
+ * request, so the dialog needs it to send a reference instead of base64.
  */
-const ProductEditDialog = ({ product, token, onClose, onSaved }) => {
+const ProductEditDialog = ({ product, token, requestUuid, onClose, onSaved }) => {
     const { t } = useTranslation();
     const open = Boolean(product);
     const [editForm, setEditForm] = useState({});
@@ -99,15 +103,24 @@ const ProductEditDialog = ({ product, token, onClose, onSaved }) => {
             const originalPics = product.listPicProMap || [];
             const mediaChanged = media.length !== originalPics.length || media.some((item, index) => {
                 const original = originalPics[index];
-                return !original || Boolean(item.file) || item.data !== original.data
+                return !original || Boolean(item.file)
+                    || item.attachmentId !== original.attachmentId
+                    || item.data !== original.data
                     || item.mediaType !== (original.mediaType || "IMAGE");
             });
             if (mediaChanged) {
-                payload.listPicProMap = await Promise.all(media.map(async (item) => ({
-                    data: item.file ? await readFileAsBase64(item.file) : item.data,
-                    title: item.title || (item.mediaType === "VIDEO" ? "product-video" : "product-image"),
-                    mediaType: item.mediaType || "IMAGE",
-                })));
+                // A picture the page read from disk goes back as the same
+                // reference, so saving the product again costs nothing but the
+                // uuid; only a newly picked file is uploaded here.
+                payload.listPicProMap = await buildProductMediaPayload(
+                    media.map((item) => ({
+                        ...item,
+                        title: item.title
+                            || (item.mediaType === "VIDEO" ? "product-video" : "product-image"),
+                    })),
+                    requestUuid,
+                    { includeTitle: true },
+                );
             }
 
             await pubApi.post("/api/v1/seller/product/update", payload);

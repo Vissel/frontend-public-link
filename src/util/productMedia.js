@@ -1,3 +1,5 @@
+import config from "../api/config";
+
 export const MAX_PRODUCT_MEDIA = 6;
 export const MAX_PRODUCT_IMAGE_BYTES = 1_500_000;
 export const MAX_PRODUCT_VIDEO_BYTES = 5_000_000;
@@ -56,13 +58,27 @@ export const validateProductMediaFiles = (currentMedia, files) => {
     return null;
 };
 
-export const readFileAsBase64 = (file) => new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error(`Failed to read file: ${file.name}`));
-    reader.readAsDataURL(file);
-});
+/**
+ * Absolute URL of a server-supplied media path (`/publiclink/api/v1/publish/
+ * product-media/{uuid}`). Joined onto the gateway base rather than used as-is,
+ * because the app is not always served from the same origin that answers that
+ * path - the same rule the news and comment image reads follow. An already
+ * absolute value is passed through.
+ */
+export const getProductMediaUrl = (url) => {
+    if (!url) return "";
+    return /^(https?:)?\/\//i.test(url) ? url : `${config.baseURL}${url}`;
+};
 
-export const getProductMediaSrc = (media) => media?.data || media?.link || "";
+/**
+ * What to point an `img`/`video` element at, cheapest first: the media URL of a
+ * row whose bytes live on disk, then the inline base64 of a row that does not
+ * (pre-migration data, or a page that was read without `mediaMode=reference`),
+ * then the legacy `link` column. A URL is what keeps a multi-megabyte gallery out
+ * of both the JSON and the DOM.
+ */
+export const getProductMediaSrc = (media) =>
+    getProductMediaUrl(media?.url) || media?.data || media?.link || "";
+
 export const isProductVideo = (media) =>
     media?.mediaType === "VIDEO" || String(media?.data || "").startsWith("data:video/");

@@ -12,6 +12,7 @@ import {
   Typography,
 } from "@mui/material";
 import api from "../api";
+import { buildProductMediaPayload } from "../api/productMediaApi";
 import { useAuth } from "../AuthContext";
 import ProductForm from "./ProductForm";
 
@@ -150,26 +151,6 @@ const SellerForm = ({ open, onClose, onSuccess, users = [] }) => {
     }
   };
 
-  /**
-   * Convert a File object to a Base64 data URI.
-   *
-   * Best practice: For production with large images, prefer
-   * multipart/form-data via a dedicated upload endpoint.
-   * Base64 is suitable here because the backend accepts JSON
-   * (@RequestBody) and PictureDTO.link stores URL strings.
-   * Product images are expected to be small (< 1 MB each),
-   * so the ~33% size overhead of Base64 is acceptable.
-   */
-  const readFileAsBase64 = (file) => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () =>
-        reject(new Error(`Failed to read file: ${file.name}`));
-      reader.readAsDataURL(file);
-    });
-  };
-
   const handleProductDataChange = (data) => {
     productDataRef.current = data;
   };
@@ -201,7 +182,7 @@ const SellerForm = ({ open, onClose, onSuccess, users = [] }) => {
         productData.description ||
         productData.quantity ||
         productData.price ||
-        (productData.images && productData.images.length > 0);
+        (productData.media && productData.media.length > 0);
 
       // Build the combined request body with product data
       const requestBody = {
@@ -210,20 +191,19 @@ const SellerForm = ({ open, onClose, onSuccess, users = [] }) => {
       };
 
       if (hasProductData) {
-        // Encode images as base64 data URIs for JSON transport
-        const imageUrls =
-          productData.images && productData.images.length > 0
-            ? await Promise.all(
-              productData.images.map((file) => readFileAsBase64(file))
-            )
-            : [];
+        // The files go to the upload endpoint; this payload only references
+        // what it stored, which is what keeps a video out of this JSON.
+        const mediaPayload = await buildProductMediaPayload(
+          productData.media || [],
+          generatedData.requestUuid,
+        );
 
         requestBody.productRequest = {
           productName: productData.productName || "",
           description: productData.description || "",
           totalAmount: productData.quantity ? Number(productData.quantity) : 0,
           price: productData.price ? Number(productData.price) : 0,
-          images: imageUrls,
+          media: mediaPayload,
         };
       }
 

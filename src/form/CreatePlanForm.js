@@ -14,6 +14,7 @@ import {
   Typography,
 } from "@mui/material";
 import api from "../api";
+import { buildProductMediaPayload } from "../api/productMediaApi";
 import { useAuth } from "../AuthContext";
 import ProductForm from "./ProductForm";
 import SaleWindowFields from "./SaleWindowFields";
@@ -227,7 +228,7 @@ const CreatePlanForm = ({ open, onClose, onSuccess, users = [] }) => {
         productData.description ||
         productData.quantity ||
         productData.price ||
-        (productData.images && productData.images.length > 0);
+        (productData.media && productData.media.length > 0);
 
       const requestBody = {
         requestUuid,
@@ -240,17 +241,16 @@ const CreatePlanForm = ({ open, onClose, onSuccess, users = [] }) => {
       };
 
       if (hasProductData) {
-        const imageUrls =
-          productData.images && productData.images.length > 0
-            ? await Promise.all(productData.images.map((file) => readFileAsBase64(file)))
-            : [];
+        // Files are uploaded to the media endpoint and referenced here, so the
+        // bytes stop travelling inside the JSON that creates the environment.
+        const mediaPayload = await buildProductMediaPayload(productData.media || [], requestUuid);
 
         requestBody.productRequest = {
           productName: productData.productName || "",
           description: productData.description || "",
           totalAmount: productData.quantity ? Number(productData.quantity) : 0,
           price: productData.price ? Number(productData.price) : 0,
-          images: imageUrls,
+          media: mediaPayload,
           productType: productData.productType || "STANDARD",
         };
       }
@@ -281,14 +281,6 @@ const CreatePlanForm = ({ open, onClose, onSuccess, users = [] }) => {
       setSubmitting(false);
     }
   };
-
-  const readFileAsBase64 = (file) =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error(`Failed to read file: ${file.name}`));
-      reader.readAsDataURL(file);
-    });
 
   const handleBack = () => {
     setError("");

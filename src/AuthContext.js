@@ -18,6 +18,33 @@ import {
 
 const AuthContext = createContext();
 
+/**
+ * Whether two auth snapshots are equivalent enough that re-rendering is pure churn.
+ *
+ * syncAuthState runs on focus / visibilitychange / pageshow / storage / the same-tab
+ * event, all of which can fire while the session has not really changed. getAuthStateFromStorage
+ * builds a fresh object every call, so without this comparison each of those events hands
+ * consumers a brand-new `auth` reference - and any effect keyed on `auth` (the avatar fetch
+ * in AccountMenu, for one) refires on every window focus. Returning the previous object when
+ * the meaningful fields are unchanged stops that storm; only a real login/logout/switch or a
+ * genuine token refresh (new token) produces a new reference.
+ */
+const sameAuthState = (a, b) => {
+  if (!a || !b) return a === b;
+  if (a.isAuthenticated !== b.isAuthenticated) return false;
+  if (a.generation !== b.generation) return false;
+  if (a.username !== b.username || a.userRole !== b.userRole) return false;
+  if ((a.roles || []).join(",") !== (b.roles || []).join(",")) return false;
+  const aa = a.auth;
+  const ba = b.auth;
+  if (Boolean(aa) !== Boolean(ba)) return false;
+  if (aa && ba) {
+    if (aa.token !== ba.token || aa.refreshToken !== ba.refreshToken) return false;
+    if ((aa.roles || []).join(",") !== (ba.roles || []).join(",")) return false;
+  }
+  return true;
+};
+
 const normalizeAuthData = (data = {}, fallback = {}) => {
   const token = data.token || fallback.token || "";
   const username = data.username || "";
@@ -59,27 +86,31 @@ export const AuthProvider = ({ children }) => {
 
   const getAuthStateFromStorage = useCallback(() => {
     const storedAuth = getStoredAuth();
+    // Already signed out (a tombstone) or never logged in: return the empty state
+    // WITHOUT clearing. Clearing dispatches AUTH_STATE_EVENT, which re-enters
+    // syncAuthState -> this function; only an authenticated-but-expired session may
+    // trigger a clear, or the two call each other until the stack overflows.
+    if (!storedAuth.isAuthenticated) {
+      return getUnauthenticatedState();
+    }
     if (storedAuth.isExpired) {
       clearAuthStorage();
       return getUnauthenticatedState();
     }
-    if (storedAuth.isAuthenticated) {
-      return {
-        auth: {
-          token: storedAuth.token,
-          refreshToken: storedAuth.refreshToken,
-          roles: storedAuth.roles,
-          userRole: storedAuth.userRole,
-          username: storedAuth.username,
-        },
-        generation: storedAuth.generation,
-        isAuthenticated: true,
+    return {
+      auth: {
+        token: storedAuth.token,
+        refreshToken: storedAuth.refreshToken,
         roles: storedAuth.roles,
-        userRole: storedAuth.userRole || "anonymoususer",
-        username: storedAuth.username || "anonymousUser",
-      };
-    }
-    return getUnauthenticatedState();
+        userRole: storedAuth.userRole,
+        username: storedAuth.username,
+      },
+      generation: storedAuth.generation,
+      isAuthenticated: true,
+      roles: storedAuth.roles,
+      userRole: storedAuth.userRole || "anonymoususer",
+      username: storedAuth.username || "anonymousUser",
+    };
   }, [getUnauthenticatedState]);
 
   const [authState, setAuthState] = useState(getAuthStateFromStorage);
@@ -87,7 +118,10 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(false);
 
   const syncAuthState = useCallback(() => {
-    setAuthState(getAuthStateFromStorage());
+    const next = getAuthStateFromStorage();
+    // Keep the previous reference when nothing meaningful changed, so focus/visibility/
+    // storage events do not re-render the tree or refetch per-account data.
+    setAuthState((prev) => (sameAuthState(prev, next) ? prev : next));
     setLoading(false);
   }, [getAuthStateFromStorage]);
 

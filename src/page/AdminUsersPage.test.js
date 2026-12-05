@@ -131,7 +131,11 @@ describe("AdminUsersPage", () => {
         await waitFor(() => expect(addAccountRole).toHaveBeenCalledWith("user01", "WRITER"));
         await waitFor(() => expect(within(dialog).getByText("Writer")).toBeInTheDocument());
         // The row behind it shows both as well, so the admin never has to reopen.
-        expect(screen.getAllByText("Seller").length).toBeGreaterThanOrEqual(2);
+        // The table repaint is a second update after the dialog's; asserting it
+        // synchronously raced the repaint and failed only under full-suite load.
+        await waitFor(() =>
+            expect(screen.getAllByText("Seller").length).toBeGreaterThanOrEqual(2)
+        );
     });
 
     /**

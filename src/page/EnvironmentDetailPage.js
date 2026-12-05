@@ -27,8 +27,10 @@ import OrdersManageTable from "../components/OrdersManageTable";
 import BadmintonSection from "../components/BadmintonSection";
 import YogaSection from "../components/YogaSection";
 import ProductEditDialog from "../form/ProductEditDialog";
+import { getProductMediaSrc, isProductVideo } from "../util/productMedia";
 import SaleWindowEditDialog from "../form/SaleWindowEditDialog";
 import AdminExtendPlanDialog from "../form/AdminExtendPlanDialog";
+import EnvironmentTimeDialog from "../form/EnvironmentTimeDialog";
 import { getExportLocale } from "../i18n/exportLocale";
 import { useTranslation } from "react-i18next";
 import usePolling from "../hooks/usePolling";
@@ -55,6 +57,9 @@ const EnvironmentDetailPage = () => {
     const [windowCopyWeek, setWindowCopyWeek] = useState(null);
     const [yogaFocusWeekStart, setYogaFocusWeekStart] = useState("");
     const [extendOpen, setExtendOpen] = useState(false);
+    // Which window action the shared time dialog opened for: activate, deactivate
+    // or extend. null keeps the dialog closed.
+    const [timeAction, setTimeAction] = useState(null);
     const navigate = useNavigate();
     const frontendOrigin = window.location.origin;
     const { t } = useTranslation();
@@ -157,7 +162,7 @@ const EnvironmentDetailPage = () => {
         if (!token) return;
         let ignore = false;
         pubApi
-            .post("/api/v1/publish/publink", {}, { params: { token } })
+            .post("/api/v1/publish/publink", {}, { params: { token, mediaMode: "reference" } })
             .then((res) => {
                 if (!ignore) setSaleSpace(res.data);
             })
@@ -225,6 +230,14 @@ const EnvironmentDetailPage = () => {
     const handleCopyWeekToNextWeek = (copyWeek) => {
         setWindowCopyWeek(copyWeek);
         setWindowOpen(true);
+    };
+
+    // A window change can re-mint the public link, so the sale space loaded from
+    // the old token has to be dropped before the detail view is refetched.
+    const handleTimeSaved = async () => {
+        setSaleSpace(null);
+        setManageNotice(t("environmentDetail.time.saved"));
+        await fetchDetail();
     };
 
     if (loading) {
@@ -452,11 +465,11 @@ const EnvironmentDetailPage = () => {
                             {detail.productPictures.map((pic, idx) => (
                                 <Grid size={{ xs: 6, sm: 4, md: 3 }} key={idx}>
                                     <Box
-                                        component={pic.mediaType === "VIDEO" ? "video" : "img"}
-                                        src={pic.data || pic.link}
+                                        component={isProductVideo(pic) ? "video" : "img"}
+                                        src={getProductMediaSrc(pic)}
                                         alt={pic.title || `product-img-${idx}`}
-                                        controls={pic.mediaType === "VIDEO"}
-                                        playsInline={pic.mediaType === "VIDEO"}
+                                        controls={isProductVideo(pic)}
+                                        playsInline={isProductVideo(pic)}
                                         preload="metadata"
                                         sx={{
                                             width: "100%",
@@ -565,6 +578,28 @@ const EnvironmentDetailPage = () => {
                         <Button variant="outlined" onClick={() => setExtendOpen(true)}>
                             {t("environmentDetail.extendPlan.action")}
                         </Button>
+                        {detail?.envStatus ? (
+                            <>
+                                <Button
+                                    variant="outlined"
+                                    color="warning"
+                                    onClick={() => setTimeAction("deactivate")}
+                                >
+                                    {t("environmentDetail.time.deactivate")}
+                                </Button>
+                                <Button variant="outlined" onClick={() => setTimeAction("extend")}>
+                                    {t("environmentDetail.time.extend")}
+                                </Button>
+                            </>
+                        ) : (
+                            <Button
+                                variant="outlined"
+                                color="primary"
+                                onClick={() => setTimeAction("activate")}
+                            >
+                                {t("environmentDetail.time.activate")}
+                            </Button>
+                        )}
                     </Stack>
                 </SectionBlock>
 
@@ -616,12 +651,28 @@ const EnvironmentDetailPage = () => {
                 onClose={() => setExtendOpen(false)}
                 onSaved={fetchDetail}
             />
+            <EnvironmentTimeDialog
+                open={Boolean(timeAction)}
+                action={timeAction || "extend"}
+                environment={{
+                    requestUUID: detail?.requestUUID || requestUuid,
+                    sellerName: detail?.sellerName,
+                    productName: detail?.productName,
+                    plannedStartedAt: detail?.plannedStartedAt,
+                    plannedEndedAt: detail?.plannedEndedAt,
+                }}
+                onClose={() => setTimeAction(null)}
+                onSaved={handleTimeSaved}
+            />
             <ProductEditDialog
                 product={editProduct}
                 token={token}
+                requestUuid={requestUuid}
                 onClose={() => setEditProduct(null)}
                 onSaved={async (productId) => {
-                    const res = await pubApi.post("/api/v1/publish/publink", {}, { params: { token } });
+                    const res = await pubApi.post("/api/v1/publish/publink", {}, {
+                        params: { token, mediaMode: "reference" },
+                    });
                     setSaleSpace(res.data);
                     return res.data?.listProduct?.find((p) => p.productId === productId);
                 }}

@@ -176,4 +176,41 @@ describe("NewsPostCard", () => {
         expect(screen.getByText("This post was deleted.")).toBeInTheDocument();
         expect(screen.queryByLabelText("Upvote")).toBeNull();
     });
+
+    /**
+     * The More button is the per-card rendering valve: the collapsed card clamps
+     * the body and hides the heavy media, and expanding affects only this card.
+     * It must not bubble into the card's navigation.
+     */
+    it("expands and collapses one card from its More button without navigating", () => {
+        renderCard(buildPost({ body: "word ".repeat(120) }));
+
+        fireEvent.click(screen.getByRole("button", { name: "More" }));
+
+        expect(mockNavigate).not.toHaveBeenCalled();
+        expect(screen.getByRole("button", { name: "Less" })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Less" }));
+        expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
+    });
+
+    it("offers no More button when there is nothing to expand", () => {
+        renderCard(buildPost({ body: "Short body." }));
+
+        expect(screen.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
+    });
+
+    it("shows the stored delete reason on a tombstone", () => {
+        renderCard(
+            buildPost({
+                deleted: true,
+                deletionReason: "This post was deleted because it was inappropriate.",
+                restoreUntil: "2026-11-28T09:00:00Z",
+            })
+        );
+
+        expect(
+            screen.getByText("This post was deleted because it was inappropriate.")
+        ).toBeInTheDocument();
+    });
 });

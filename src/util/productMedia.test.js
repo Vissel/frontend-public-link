@@ -2,9 +2,12 @@ import {
     MAX_PRODUCT_IMAGE_BYTES,
     MAX_PRODUCT_MEDIA,
     MAX_PRODUCT_VIDEO_BYTES,
+    getProductMediaSrc,
     getProductMediaType,
+    isProductVideo,
     validateProductMediaFiles,
 } from "./productMedia";
+import config from "../api/config";
 
 const file = (type, size) => ({ type, size });
 
@@ -50,5 +53,35 @@ describe("product media validation", () => {
             file("application/pdf", 1024),
         ]).key).toBe("productForm.errors.fileType");
         expect(getProductMediaType("image/gif")).toBe("IMAGE");
+    });
+});
+
+describe("product media reads", () => {
+    const base = config.baseURL;
+
+    it("prefers the media URL over the inline bytes", () => {
+        expect(getProductMediaSrc({
+            url: "/publiclink/api/v1/publish/product-media/abc",
+            data: "data:image/png;base64,AAA=",
+        })).toBe(`${base}/publiclink/api/v1/publish/product-media/abc`);
+    });
+
+    it("falls back to inline bytes, then to the legacy link", () => {
+        expect(getProductMediaSrc({ data: "data:image/png;base64,AAA=" }))
+            .toBe("data:image/png;base64,AAA=");
+        expect(getProductMediaSrc({ link: "https://cdn/x.png" })).toBe("https://cdn/x.png");
+        expect(getProductMediaSrc(undefined)).toBe("");
+    });
+
+    it("leaves an already absolute URL alone", () => {
+        expect(getProductMediaSrc({ url: "https://host/media/abc" }))
+            .toBe("https://host/media/abc");
+    });
+
+    it("spots a video from its type, or from the bytes when the type is missing", () => {
+        expect(isProductVideo({ url: "/m/1", mediaType: "VIDEO" })).toBe(true);
+        expect(isProductVideo({ data: "data:video/mp4;base64,AAA=" })).toBe(true);
+        expect(isProductVideo({ url: "/m/1", mediaType: "IMAGE" })).toBe(false);
+        expect(isProductVideo(undefined)).toBe(false);
     });
 });

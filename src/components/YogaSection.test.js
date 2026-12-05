@@ -15,6 +15,14 @@ jest.mock("../AuthContext", () => ({
     useAuth: () => ({ isAuthenticated: false }),
 }));
 
+// The transfer card imports RouterLink for its seller-only account picker.
+// The router itself is irrelevant here (and its v7 entry needs a TextEncoder
+// jsdom does not provide), so the link is replaced with a plain anchor.
+jest.mock("react-router-dom", () => ({
+    __esModule: true,
+    Link: ({ children, ...props }) => <a {...props}>{children}</a>,
+}));
+
 /**
  * The grid used to open centred on the current hour, so a visitor whose classes
  * sit at 15:00 landed on empty rows and had to scroll to discover them. These
@@ -140,6 +148,26 @@ describe("YogaSection calendar viewport", () => {
         await waitFor(() => expect(screen.queryByRole("button", { name: "Book" })).toBeNull());
 
         expect(scrollCalls.length).toBe(openingCalls);
+    });
+
+    it("keeps an already-started class closed even when its timestamp is unparseable", async () => {
+        // Regression: the server used to emit "...+07:00[Asia/Ho_Chi_Minh]",
+        // which JS Date cannot parse. The comparison against NaN was silently
+        // false, so yesterday's classes stayed blue and bookable all day.
+        stubCalendar([
+            occurrence({
+                date: addDays(todayIso(), -1),
+                past: true,
+                startsAt: `${addDays(todayIso(), -1)}T06:00+07:00[Asia/Ho_Chi_Minh]`,
+            }),
+        ]);
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+
+        fireEvent.click(await screen.findByText("Ball"));
+
+        // A past occurrence must not open the booking dialog at all.
+        expect(screen.queryByRole("button", { name: "Book" })).toBeNull();
+        expect(screen.queryByLabelText(/Your name/)).toBeNull();
     });
 
     it("stops at the sale end instead of walking into weeks the server clips", async () => {
@@ -357,7 +385,8 @@ describe("YogaSection range filter defaults", () => {
         const collapsedCalls = pubApi.post.mock.calls.filter(([url]) => url.endsWith("/yoga/classes"));
         expect(collapsedCalls.length).toBe(0);
 
-        fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+        // The section title itself is the toggle: no separate Expand button.
+        fireEvent.click(screen.getByRole("button", { name: "Classes in range" }));
         await waitFor(() => {
             const calls = pubApi.post.mock.calls.filter(([url]) => url.endsWith("/yoga/classes"));
             expect(calls.length).toBeGreaterThan(0);
@@ -409,4 +438,108 @@ describe("YogaSection buyer list", () => {
         expect(await screen.findByText("Mua")).toBeInTheDocument();
         expect(screen.queryByText("Failed to load the buyer list.")).toBeNull();
     });
+});
+
+/**
+ * After the booking is saved, the dialog must not simply close: a PAYG buyer
+ * sees the seller's transfer account and confirms the transfer there, while a
+ * seller answers Paid / Not paid. Neither step may re-post the booking.
+ */
+describe("YogaSection booking payment step", () => {
+    const bookResponse = {
+        booking: { bookingCode: "b-9", paymentMode: "PAY_AS_YOU_GO", paid: false },
+        requiresConfirmation: true,
+        confirmToken: "cap-123",
+        amount: 200000,
+        transferInfo: {
+            transferCode: "tf-1",
+            transferIssuer: "Vietcombank",
+            type: "BANK",
+            transferNumber: "0123456789",
+            accountName: "Nguyen Van A",
+        },
+    };
+
+    const stubBookFlow = (items, sellerView = false) => {
+        pubApi.post.mockImplementation((url) => {
+            if (url.endsWith("/calendar")) {
+                return Promise.resolve({ data: { items, sellerView } });
+            }
+            if (url.endsWith("/classes")) {
+                return Promise.resolve({ data: { items: [] } });
+            }
+            if (url.endsWith("/yoga/book")) {
+                return Promise.resolve({ data: bookResponse });
+            }
+            if (url.endsWith("/attendees")) {
+                return Promise.resolve({ data: [] });
+            }
+            return Promise.resolve({ data: { data: {} } });
+        });
+        pubApi.get.mockResolvedValue({ data: [] });
+    };
+
+    const bookAsGuest = async () => {
+        fireEvent.click(await screen.findByText("Ball"));
+        fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Walk In" } });
+        fireEvent.click(screen.getByRole("button", { name: "Book" }));
+    };
+
+    it("shows the transfer account after a guest PAYG booking and confirms it", async () => {
+        stubBookFlow([occurrence()]);
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+
+        await bookAsGuest();
+
+        expect(await screen.findByText("Transfer to complete the booking")).toBeInTheDocument();
+        expect(screen.getByText("Vietcombank")).toBeInTheDocument();
+        expect(screen.getByText("Amount to transfer: 200,000 ₫")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "I have transferred" }));
+
+        await waitFor(() => expect(pubApi.post).toHaveBeenCalledWith(
+            expect.stringContaining("/yoga/payment/confirm"),
+            expect.objectContaining({ token: "t", bookingCode: "b-9", confirmToken: "cap-123" })
+        ));
+        await waitFor(() => expect(
+            screen.queryByText("Transfer to complete the booking")
+        ).toBeNull());
+        // the booking was created exactly once
+        expect(pubApi.post.mock.calls.filter(([url]) => url.endsWith("/yoga/book"))).toHaveLength(1);
+    }, 20000);
+
+    it("keeps the booking saved and unpaid when the buyer dismisses the transfer step", async () => {
+        stubBookFlow([occurrence()]);
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+
+        await bookAsGuest();
+        fireEvent.click(await screen.findByRole("button", { name: "Pay later" }));
+
+        expect(await screen.findByText(
+            "Booking saved. It stays unpaid until the transfer is confirmed."
+        )).toBeInTheDocument();
+        expect(pubApi.post.mock.calls.filter(([url]) => url.endsWith("/payment/confirm"))).toHaveLength(0);
+        expect(pubApi.post.mock.calls.filter(([url]) => url.endsWith("/yoga/book"))).toHaveLength(1);
+    }, 20000);
+
+    it("asks the seller Paid / Not paid once a booking is made on a buyer's behalf", async () => {
+        stubBookFlow([occurrence()], true);
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+
+        const [cell] = await screen.findAllByText("Ball");
+        fireEvent.click(cell);
+        fireEvent.click(await screen.findByRole("button", { name: "Book" }));
+
+        fireEvent.change(await screen.findByLabelText(/Your name/), { target: { value: "Walk In" } });
+        fireEvent.click(screen.getByRole("button", { name: "Book" }));
+
+        expect(await screen.findByText("Payment status")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Paid" }));
+
+        await waitFor(() => expect(pubApi.post).toHaveBeenCalledWith(
+            expect.stringContaining("/yoga/seller/booking/payment"),
+            expect.objectContaining({ token: "t", bookingCode: "b-9", paid: true })
+        ));
+        await waitFor(() => expect(screen.queryByText("Payment status")).toBeNull());
+    }, 20000);
 });

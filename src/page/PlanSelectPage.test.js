@@ -224,7 +224,7 @@ describe("PlanSelectPage way out", () => {
         fireEvent.click(screen.getByRole("button", { name: /or go to home/i }));
 
         // No ?next= on this render, so home is the seller workspace.
-        expect(mockNavigate).toHaveBeenCalledWith("/sellerHome");
+        expect(mockNavigate).toHaveBeenCalledWith("/home");
     });
 
     /**

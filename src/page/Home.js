@@ -26,15 +26,17 @@ import SectionBlock from "../components/SectionBlock";
 import CardWrapper from "../components/CardWrapper";
 import ShareLinkQrButton from "../components/ShareLinkQrButton";
 import ProductTitleEditor from "../components/ProductTitleEditor";
+import BookingHistory from "../components/BookingHistory";
 import { useTranslation } from "react-i18next";
 import { getExportLocale } from "../i18n/exportLocale";
 import { formatVND } from "../util/clipboard";
+import { ROLE } from "../util/roles";
 
 const DEFAULT_ROWS_PER_PAGE = 10;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25, 50];
 const INACTIVE_LINK_ERROR_TIMEOUT_MS = 3000;
 
-const SellerHome = () => {
+const Home = () => {
   const [username, setUsername] = useState("");
   const [sellerInfo, setSellerInfo] = useState(null);
   const [saleEnvs, setSaleEnvs] = useState([]);
@@ -83,7 +85,7 @@ const SellerHome = () => {
     if (inactiveLinkTimerRef.current) {
       clearTimeout(inactiveLinkTimerRef.current);
     }
-    setInactiveLinkNotice(t("sellerHome.errors.linkInactive"));
+    setInactiveLinkNotice(t("home.errors.linkInactive"));
     inactiveLinkTimerRef.current = setTimeout(() => {
       setInactiveLinkNotice("");
       inactiveLinkTimerRef.current = null;
@@ -92,22 +94,6 @@ const SellerHome = () => {
 
   const handleCopyLink = (key, value) => {
     const text = addHostToHref(value);
-    if (!text) return;
-    const markCopied = () => {
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(""), 2000);
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(text)
-        .then(markCopied)
-        .catch(() => fallbackCopy(text, markCopied));
-    } else {
-      fallbackCopy(text, markCopied);
-    }
-  };
-
-  const handleCopyText = (key, text) => {
     if (!text) return;
     const markCopied = () => {
       setCopiedKey(key);
@@ -220,6 +206,10 @@ const SellerHome = () => {
   const navigate = useNavigate();
   const { state } = useLocation();
   const auth = useAuth();
+  // Buyers share this page with sellers. Only a seller (or an account that
+  // also holds the seller role) may call the seller endpoints or see the sale
+  // workspace; a buyer gets their own profile plus booking history.
+  const isSeller = Boolean(auth.hasAnyRole && auth.hasAnyRole([ROLE.SELLER]));
 
   /**
    * A conversion that owed nothing lands here: MorePlanPage has already applied
@@ -242,39 +232,51 @@ const SellerHome = () => {
       return;
     }
 
-    const fetchSellerData = async () => {
+    const fetchData = async () => {
       try {
-        const [infoRes, listRes] = await Promise.all([
-          pubApi.post("/api/v1/seller/getInfo", { username: sellerName }),
-          pubApi.post("/api/v1/seller/listRequest", {
-            page: page + 1,
-            size: rowsPerPage,
-            listData: [{ sellerName }],
-          }),
-        ]);
+        if (isSeller) {
+          const [infoRes, listRes] = await Promise.all([
+            pubApi.post("/api/v1/seller/getInfo", { username: sellerName }),
+            pubApi.post("/api/v1/seller/listRequest", {
+              page: page + 1,
+              size: rowsPerPage,
+              listData: [{ sellerName }],
+            }),
+          ]);
 
-        if (infoRes.status === 200) {
-          setSellerInfo(infoRes.data);
-        }
-        if (listRes.status === 200) {
-          setSaleEnvs(listRes.data.listSaleEnv || []);
-          setTotal(listRes.data.total || 0);
+          if (infoRes.status === 200) {
+            setSellerInfo(infoRes.data);
+          }
+          if (listRes.status === 200) {
+            setSaleEnvs(listRes.data.listSaleEnv || []);
+            setTotal(listRes.data.total || 0);
+          }
+        } else {
+          // Buyer: only their own business profile, never a seller endpoint.
+          const selfRes = await pubApi.get("/api/v1/account/self");
+          if (selfRes.status === 200) {
+            setSellerInfo(selfRes.data);
+          }
+          setSaleEnvs([]);
+          setTotal(0);
         }
       } catch (err) {
-        console.error("Seller data fetch failed:", err);
+        console.error("Home data fetch failed:", err);
         setError(
           err?.response?.data?.message ||
-          t("sellerHome.errors.unableToLoad")
+          t("home.errors.unableToLoad")
         );
       } finally {
         setLoading(false);
       }
     };
 
-    fetchSellerData();
-  }, [state, username, page, rowsPerPage, refreshKey]);
+    fetchData();
+  }, [state, auth.username, isSeller, page, rowsPerPage, refreshKey, t]);
 
   useEffect(() => {
+    // Plan guidance is a seller concern; a buyer has no sale plan to check.
+    if (!isSeller) return undefined;
     let cancelled = false;
     pubApi
       .post("/api/v1/sellerPlan/check")
@@ -291,7 +293,7 @@ const SellerHome = () => {
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, isSeller]);
 
   if (loading) {
     return (
@@ -315,7 +317,7 @@ const SellerHome = () => {
   if (error) {
     return (
       <PageContainer maxWidth="md">
-        <SectionBlock title={t("sellerHome.title")} description={t("sellerHome.errors.loadFailed")}>
+        <SectionBlock title={t("home.title")} description={t("home.errors.loadFailed")}>
           <Alert severity="error">{error}</Alert>
         </SectionBlock>
       </PageContainer>
@@ -328,8 +330,8 @@ const SellerHome = () => {
     || username
     || "";
   const homeTitle = sellerDisplayName
-    ? `${t("sellerHome.title")} - ${sellerDisplayName}`
-    : t("sellerHome.title");
+    ? `${t(isSeller ? "home.title" : "home.buyerTitle")} - ${sellerDisplayName}`
+    : t(isSeller ? "home.title" : "home.buyerTitle");
 
   return (
     <PageContainer maxWidth="xl">
@@ -344,18 +346,18 @@ const SellerHome = () => {
             sx={{ alignItems: "center" }}
             action={
               <Button color="inherit" size="small" onClick={() => navigate("/plans")}>
-                {t("sellerHome.planBanner.action")}
+                {t("home.planBanner.action")}
               </Button>
             }
           >
-            {t(`sellerHome.planBanner.${planGate.reason}`, {
-              defaultValue: planGate.message || t("sellerHome.planBanner.fallback"),
+            {t(`home.planBanner.${planGate.reason}`, {
+              defaultValue: planGate.message || t("home.planBanner.fallback"),
             })}
           </Alert>
         )}
         <SectionBlock
           title={homeTitle}
-          action={
+          action={isSeller ? (
             <Button
               variant="contained"
               onClick={() => {
@@ -363,9 +365,9 @@ const SellerHome = () => {
                 setOpenGenerate(true);
               }}
             >
-              {t("sellerHome.generateProductLink")}
+              {t("home.generateProductLink")}
             </Button>
-          }
+          ) : undefined}
         >
           <Stack spacing={2}>
             {/* {sellerInfo && (
@@ -374,7 +376,7 @@ const SellerHome = () => {
                 <Stack direction="row" spacing={2} flexWrap="wrap">
                   {sellerInfo.email && (
                     <Typography variant="body2" color="text.secondary">
-                      {t("sellerHome.email")} {sellerInfo.email}
+                      {t("home.email")} {sellerInfo.email}
                     </Typography>
                   )}
                   {sellerInfo.role && (
@@ -390,9 +392,11 @@ const SellerHome = () => {
                 </Stack>
               </Stack>
             )} */}
-            <Typography variant="body1" color="text.secondary">
-              {t("sellerHome.usePublicLink")}
-            </Typography>
+            {isSeller && (
+              <Typography variant="body1" color="text.secondary">
+                {t("home.usePublicLink")}
+              </Typography>
+            )}
             {successMessage && <Alert severity="success">{successMessage}</Alert>}
             {convertedNote && (
               <Alert
@@ -402,14 +406,14 @@ const SellerHome = () => {
               >
                 <Stack spacing={0.5}>
                   <Typography variant="body2">
-                    {t("sellerHome.planConverted", {
+                    {t("home.planConverted", {
                       days: convertedNote.targetPlanDay,
                       links: convertedNote.targetEnvCount,
                     })}
                   </Typography>
                   {Number(convertedNote.feeDelta) < 0 && (
                     <Typography variant="caption" color="text.secondary">
-                      {t("sellerHome.planConvertedLost", {
+                      {t("home.planConvertedLost", {
                         amount: formatVND(Math.abs(Number(convertedNote.feeDelta))),
                       })}
                     </Typography>
@@ -425,7 +429,7 @@ const SellerHome = () => {
           onClose={() => setOpenGenerate(false)}
           onSuccess={async ({ message }) => {
             setOpenGenerate(false);
-            setSuccessMessage(message || t("sellerHome.generateSuccess"));
+            setSuccessMessage(message || t("home.generateSuccess"));
             setRefreshKey((prev) => prev + 1);
           }}
         />
@@ -442,8 +446,8 @@ const SellerHome = () => {
 
         {(saleEnvs.length > 0 || total > 0) && (
           <SectionBlock
-            title={t("sellerHome.saleEnvironments")}
-            // description={t("sellerHome.saleEnvironmentsDesc")}
+            title={t("home.saleEnvironments")}
+          // description={t("home.saleEnvironmentsDesc")}
           >
             <Stack
               direction={{ xs: "column", sm: "row" }}
@@ -455,7 +459,7 @@ const SellerHome = () => {
             >
               <TextField
                 size="small"
-                placeholder={t("sellerHome.searchByProduct")}
+                placeholder={t("home.searchByProduct")}
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 sx={{ minWidth: { xs: 0, sm: 250 } }}
@@ -465,14 +469,14 @@ const SellerHome = () => {
                 onClick={handleExportAll}
                 sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
               >
-                {t("sellerHome.exportAll")}
+                {t("home.exportAll")}
               </Button>
               <Typography
                 variant="body2"
                 color="text.secondary"
                 sx={{ ml: { sm: "auto" }, whiteSpace: "nowrap" }}
               >
-                {t("sellerHome.total")} {total} | {t("sellerHome.displaying")} {saleEnvs.filter((env) =>
+                {t("home.total")} {total} | {t("home.displaying")} {saleEnvs.filter((env) =>
                   !searchText ||
                   (env.productName || "").toLowerCase().includes(searchText.toLowerCase())
                 ).length}
@@ -487,16 +491,16 @@ const SellerHome = () => {
               <Table size="small" sx={{ minWidth: 1200 }}>
                 <TableHead>
                   <TableRow>
-                    {/* <TableCell>{t("sellerHome.requestUuid")}</TableCell> */}
-                    <TableCell>{t("sellerHome.productName")}</TableCell>
-                    <TableCell>{t("sellerHome.link")}</TableCell>
-                    <TableCell>{t("sellerHome.status")}</TableCell>
-                    <TableCell>{t("sellerHome.createdAt")}</TableCell>
-                    {/* <TableCell>{t("sellerHome.endedAt")}</TableCell> */}
-                    <TableCell>{t("sellerHome.plannedStartedAt")}</TableCell>
-                    <TableCell>{t("sellerHome.plannedEndedAt")}</TableCell>
-                    <TableCell>{t("sellerHome.orderNumTotal")}</TableCell>
-                    <TableCell>{t("sellerHome.actions")}</TableCell>
+                    {/* <TableCell>{t("home.requestUuid")}</TableCell> */}
+                    <TableCell>{t("home.productName")}</TableCell>
+                    <TableCell>{t("home.link")}</TableCell>
+                    <TableCell>{t("home.status")}</TableCell>
+                    <TableCell>{t("home.createdAt")}</TableCell>
+                    {/* <TableCell>{t("home.endedAt")}</TableCell> */}
+                    <TableCell>{t("home.plannedStartedAt")}</TableCell>
+                    <TableCell>{t("home.plannedEndedAt")}</TableCell>
+                    <TableCell>{t("home.orderNumTotal")}</TableCell>
+                    <TableCell>{t("home.actions")}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -507,7 +511,6 @@ const SellerHome = () => {
                     )
                     .map((env, idx) => {
                       const uuid = env.requestUUID || "";
-                      const last4 = uuid.slice(-4);
                       return (
                         <TableRow
                           key={uuid || idx}
@@ -551,7 +554,7 @@ const SellerHome = () => {
                               underline="hover"
                               title={env.envStatus
                                 ? `Open ${addHostToHref(env.publicLink)}`
-                                : t("sellerHome.errors.linkInactive")}
+                                : t("home.errors.linkInactive")}
                               onClick={(e) => {
                                 if (!env.envStatus) {
                                   e.preventDefault();
@@ -640,7 +643,7 @@ const SellerHome = () => {
                                 onClick={() => handleExport(env.requestUUID)}
                                 sx={{ minWidth: 60, fontSize: "0.7rem" }}
                               >
-                                {t("sellerHome.excel")}
+                                {t("home.excel")}
                               </Button>
                             </Stack>
                           </TableCell>
@@ -665,16 +668,20 @@ const SellerHome = () => {
           </SectionBlock>
         )}
 
-        {saleEnvs.length === 0 && total === 0 && (
+        {isSeller && saleEnvs.length === 0 && total === 0 && (
           <CardWrapper>
             <Typography variant="body2" color="text.secondary" sx={{ textAlign: "center", py: 3 }}>
-              {t("sellerHome.noEnvironments")}
+              {t("home.noEnvironments")}
             </Typography>
           </CardWrapper>
         )}
+
+        {/* Booking history: the account's own purchases across every product,
+            shown after the sale workspace (or on its own for a buyer). */}
+        <BookingHistory />
       </Stack>
     </PageContainer>
   );
 };
 
-export default SellerHome;
+export default Home;

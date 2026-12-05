@@ -48,7 +48,7 @@ const POLL_INTERVAL_MS = 20000;
 const goHomeTarget = () => {
     const next = new URLSearchParams(window.location.search).get("next");
     if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/plans")) {
-        return "/sellerHome";
+        return "/home";
     }
     return next;
 };
@@ -355,7 +355,7 @@ const PlanSelectPage = () => {
                                     links: state.activePlan?.envQuota ?? "-",
                                 })}
                             </Typography>
-                            <Button variant="contained" onClick={() => navigate("/sellerHome")} sx={{ alignSelf: "flex-start" }}>
+                            <Button variant="contained" onClick={() => navigate("/home")} sx={{ alignSelf: "flex-start" }}>
                                 {t("plans.goWorkspace")}
                             </Button>
                         </Stack>

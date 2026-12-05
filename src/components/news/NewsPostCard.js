@@ -1,27 +1,52 @@
-import React from "react";
-import { Box, Card, Chip, Stack, Typography } from "@mui/material";
+import React, { useState } from "react";
+import { Box, Button, Card, Chip, Stack, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { useAuth } from "../../AuthContext";
 import CommentAvatar from "../comment/CommentAvatar";
 import { formatCommentDateTime, getAuthorDisplayName } from "../../util/commentFormat";
-import NewsImageCollage from "./NewsImageCollage";
+import NewsMediaList from "./NewsMediaList";
 import ShareButton from "./ShareButton";
 import VoteBar from "./VoteBar";
 import { ChatIcon } from "./NewsIcons";
 
+// A body shorter than this fits inside the three-line clamp on every breakpoint,
+// so offering "More" would expand nothing.
+const CLAMP_HINT_CHARS = 220;
+
 /**
- * One Reddit-style post card: author identity + age, title, clamped body,
- * the image collage, and the action row (vote pill, comment pill with the
- * live count from comment-app, share pill).
+ * One Reddit-style post card: author identity + age, title, clamped body, the
+ * media set, and the action row (vote pill, comment pill with the live count
+ * from comment-app, share pill).
  *
- * The whole card is the navigation affordance to the detail page; every
- * action inside stops propagation so a vote never becomes a page change.
- * Guidelines render with the pinned band variant: no vote bar (rules are
- * not ranked) and an identifying chip.
+ * The whole card is the navigation affordance to the detail page; every action
+ * inside stops propagation so a vote never becomes a page change.
+ *
+ * Feed cards start COLLAPSED and offer their own More/Less button. Collapsed
+ * means a three-line body clamp, ONE thumbnail and per-kind count chips, so a
+ * page of twenty posts does not mount five videos nobody asked for; expanding
+ * affects only that card and mounts the full media set. The button stops
+ * propagation, otherwise "More" would navigate away from the post it is meant
+ * to reveal.
+ *
+ * A deleted post renders the tombstone the server reduced it to: the deletion
+ * reason and the restore deadline, never the content.
  */
+const mediaOf = (post) => {
+    if (Array.isArray(post.media)) {
+        return post.media;
+    }
+    // Older payloads only carried the image subset; treat it as IMAGE media so
+    // the same renderer keeps working during a rolling deploy.
+    return (post.images || []).map((image) => ({ ...image, kind: "IMAGE" }));
+};
+
 const NewsPostCard = ({ post, variant = "news", onPostChange }) => {
     const { t } = useTranslation();
+    const { username } = useAuth();
     const navigate = useNavigate();
+    const [expanded, setExpanded] = useState(false);
+
     const isGuideline = post.type === "GUIDELINE";
     const avatarUrl = `/comment/api/v1/public/avatar/${encodeURIComponent(post.authorUsername || "")}`;
 
@@ -29,13 +54,33 @@ const NewsPostCard = ({ post, variant = "news", onPostChange }) => {
 
     if (post.deleted) {
         return (
-            <Card variant="outlined" sx={{ borderRadius: 3, p: 2, opacity: 0.7 }}>
-                <Typography variant="body2" color="text.secondary">
-                    {t("news.deleted")}
-                </Typography>
+            <Card variant="outlined" sx={{ borderRadius: 3, p: 2, opacity: 0.8 }}>
+                <Stack spacing={0.5}>
+                    <Typography variant="body2" color="text.secondary">
+                        {t("news.deleted")}
+                    </Typography>
+                    {post.deletionReason ? (
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                            {post.deletionReason}
+                        </Typography>
+                    ) : null}
+                    {post.restoreUntil ? (
+                        <Typography variant="caption" color="text.secondary">
+                            {t("news.restoreUntil", { when: formatCommentDateTime(post.restoreUntil) })}
+                        </Typography>
+                    ) : null}
+                </Stack>
             </Card>
         );
     }
+
+    const media = mediaOf(post);
+    const images = media.filter((item) => item.kind === "IMAGE");
+    const nonImageMedia = media.filter((item) => item.kind !== "IMAGE");
+    const longBody = (post.body || "").length > CLAMP_HINT_CHARS;
+    const collapsible = variant === "feed" && (longBody || images.length > 1 || nonImageMedia.length > 0);
+    const showFull = variant !== "feed" || expanded;
+    const pendingForMe = post.pendingRequest && post.authorUsername === username;
 
     return (
         <Card
@@ -68,14 +113,14 @@ const NewsPostCard = ({ post, variant = "news", onPostChange }) => {
                             {post.editedAt ? ` · ${t("news.edited")}` : ""}
                         </Typography>
                     </Box>
-                    {isGuideline && (
-                        <Chip
-                            size="small"
-                            color="primary"
-                            label={t("news.pinned")}
-                            sx={{ ml: "auto", flexShrink: 0 }}
-                        />
-                    )}
+                    <Stack direction="row" spacing={0.5} sx={{ ml: "auto", flexShrink: 0 }}>
+                        {pendingForMe ? (
+                            <Chip size="small" color="warning" label={t("news.actionRequired")} />
+                        ) : null}
+                        {isGuideline ? (
+                            <Chip size="small" color="primary" label={t("news.pinned")} />
+                        ) : null}
+                    </Stack>
                 </Stack>
 
                 <Typography variant="h5" sx={{ fontWeight: 700 }}>
@@ -88,20 +133,36 @@ const NewsPostCard = ({ post, variant = "news", onPostChange }) => {
                         color="text.secondary"
                         sx={{
                             display: "-webkit-box",
-                            WebkitLineClamp: variant === "feed" ? 3 : "none",
+                            WebkitLineClamp: showFull ? "none" : 3,
                             WebkitBoxOrient: "vertical",
                             overflow: "hidden",
                             whiteSpace: "pre-wrap",
+                            wordBreak: "break-word",
                         }}
                     >
                         {post.body}
                     </Typography>
                 )}
 
-                <NewsImageCollage
-                    images={post.images}
+                <NewsMediaList
+                    media={media}
+                    collapsed={collapsible && !expanded}
                     maxCellHeight={variant === "feed" ? 420 : undefined}
                 />
+
+                {collapsible ? (
+                    <Button
+                        size="small"
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            setExpanded((value) => !value);
+                        }}
+                        aria-expanded={expanded}
+                        sx={{ alignSelf: "flex-start", fontWeight: 600, minHeight: 36 }}
+                    >
+                        {expanded ? t("news.less") : t("news.more")}
+                    </Button>
+                ) : null}
 
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                     {!isGuideline && <VoteBar post={post} onReconcile={onPostChange} />}

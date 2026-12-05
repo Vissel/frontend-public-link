@@ -59,7 +59,7 @@ const avatarBadgeSx = {
 const AccountMenu = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { auth, hasRole, logout, username, userRole } = useAuth();
+  const { hasRole, isAuthenticated, logout, username, userRole } = useAuth();
   // Read from the whole role set so a seller who was granted Admin gets the chat
   // console too. Deliberately the plain admin role only, matching what this menu
   // checked before: widening it to Badminton_Admin would also disable the own-account
@@ -109,7 +109,7 @@ const AccountMenu = () => {
   // the avatar changes rarely, so a stale picture for a moment is acceptable
   // while a spinner is not.
   useEffect(() => {
-    if (!auth) {
+    if (!isAuthenticated || !username) {
       setDataUrl("");
       return undefined;
     }
@@ -135,7 +135,9 @@ const AccountMenu = () => {
     return () => {
       cancelled = true;
     };
-  }, [auth, username]);
+    // Keyed on the primitive identity, not the `auth` object: the avatar does not depend
+    // on the access token, so a token refresh (new auth reference) must NOT refetch it.
+  }, [isAuthenticated, username]);
 
   const closeMenu = useCallback(() => {
     clearTimers();

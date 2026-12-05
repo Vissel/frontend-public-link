@@ -28,11 +28,21 @@ import ProductGallery from "../components/ProductGallery";
 import SaleWindowEditDialog from "../form/SaleWindowEditDialog";
 import ProductEditDialog from "../form/ProductEditDialog";
 import OrdersManageTable from "../components/OrdersManageTable";
+import BookingList from "../components/BookingList";
 import { useTranslation } from "react-i18next";
+import { getProductMediaSrc, isProductVideo } from "../util/productMedia";
 import { getExportLocale } from "../i18n/exportLocale";
 import usePolling from "../hooks/usePolling";
 
 const SELLER_ORDER_POLL_MS = 15000;
+
+/**
+ * The gallery is asked for as media URLs rather than as base64 bytes, which is
+ * what lets the page show a video it never downloads in full. The server still
+ * returns inline bytes for a row whose file has not moved to disk, so nothing
+ * goes blank either side of the migration.
+ */
+const saleSpaceParams = (token) => ({ token, mediaMode: "reference" });
 
 const PublinkPage = () => {
     const location = useLocation();
@@ -92,7 +102,7 @@ const PublinkPage = () => {
         }
 
         pubApi
-            .post("/api/v1/publish/publink", {}, { params: { token } })
+            .post("/api/v1/publish/publink", {}, { params: saleSpaceParams(token) })
             .then((response) => {
                 setSaleSpace(response.data);
                 setLoading(false);
@@ -136,7 +146,7 @@ const PublinkPage = () => {
                 setOrderNote("");
                 // Refresh data to show new order
                 const refreshResponse = await pubApi.post("/api/v1/publish/publink", {}, {
-                    params: { token },
+                    params: saleSpaceParams(token),
                 });
                 setSaleSpace(refreshResponse.data);
             }
@@ -156,7 +166,7 @@ const PublinkPage = () => {
 
     const refreshSaleSpace = useCallback(async () => {
         const refreshResponse = await pubApi.post("/api/v1/publish/publink", {}, {
-            params: { token },
+            params: saleSpaceParams(token),
         });
         setSaleSpace(refreshResponse.data);
         return refreshResponse.data;
@@ -340,7 +350,7 @@ const PublinkPage = () => {
     // Header artwork stays an image even when the product gallery starts with
     // a video; a video element cannot be rendered as the header's <img>.
     const firstProductPic = saleSpace.listProduct?.[0]?.listPicProMap?.find(
-        (pic) => pic.mediaType !== "VIDEO" && !String(pic.data || "").startsWith("data:video/")
+        (pic) => !isProductVideo(pic)
     ) || null;
     // Only the seller edits the window, and only while it runs: the server
     // refuses a sale that is already closed, and an admin has no role for the
@@ -517,7 +527,7 @@ const PublinkPage = () => {
                             >
                                 <Box
                                     component="img"
-                                    src={firstProductPic.data || firstProductPic.link}
+                                    src={getProductMediaSrc(firstProductPic)}
                                     alt={saleSpace.listProduct[0].productName || "product"}
                                     sx={{
                                         position: "absolute",
@@ -782,6 +792,13 @@ const PublinkPage = () => {
                 </SectionBlock>
                 }
 
+                {/* Booking list: collapsed by default. The owner sees buyers
+                    grouped by display name; a signed-in buyer sees only their
+                    own bookings/orders for this product. */}
+                <Box>
+                    <BookingList token={token} />
+                </Box>
+
                 {/* Discussion: one comment thread on the primary product, shown
                     at the end of the page for every product type (standard order,
                     yoga booking, badminton court). Reads are public (anonymous
@@ -807,6 +824,7 @@ const PublinkPage = () => {
             <ProductEditDialog
                 product={editProduct}
                 token={token}
+                requestUuid={saleSpace.reqUuid}
                 onClose={() => setEditProduct(null)}
                 onSaved={async (productId) => {
                     const refreshed = await refreshSaleSpace();

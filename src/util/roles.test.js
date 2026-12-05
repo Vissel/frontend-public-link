@@ -13,7 +13,7 @@ describe("landingRouteFor", () => {
     it("sends a seller who is also a writer to the seller workspace", () => {
         expect(
             landingRouteFor({ roles: ["seller", "writer"], isAuthenticated: true })
-        ).toBe("/sellerHome");
+        ).toBe("/home");
     });
 
     it("still treats a seller who was granted admin as an administrator", () => {
@@ -30,10 +30,12 @@ describe("landingRouteFor", () => {
         expect(landingRouteFor({ roles: ["writer"], isAuthenticated: true })).toBe("/news");
     });
 
-    it("sends a buyer to the plan screen", () => {
+    it("sends a buyer to the shared home, which outranks the writer capability", () => {
+        // A buyer shares the home page with a seller; the page hides the seller
+        // tools, so no role set containing BUYER falls back to the plan screen.
         expect(
             landingRouteFor({ roles: ["buyer", "writer"], isAuthenticated: true })
-        ).toBe("/morePlan");
+        ).toBe("/home");
     });
 
     /**
@@ -42,7 +44,7 @@ describe("landingRouteFor", () => {
      */
     it("falls back to the primary role when no set was stored", () => {
         expect(landingRouteFor({ roles: [], userRole: "seller", isAuthenticated: true })).toBe(
-            "/sellerHome"
+            "/home"
         );
         expect(landingRouteFor({ roles: undefined, userRole: "admin", isAuthenticated: true })).toBe(
             "/adminHome"

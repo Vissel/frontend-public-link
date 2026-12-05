@@ -37,6 +37,9 @@ import {
 } from "../util/yoga";
 import { DatePicker } from "@mui/x-date-pickers";
 import dayjs from "dayjs";
+import EnvironmentTransferCard from "./EnvironmentTransferCard";
+import SectionToggleHeader from "./SectionToggleHeader";
+import { formatVND } from "../util/clipboard";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const YOGA = "/api/v1/publish/yoga";
@@ -53,6 +56,19 @@ const VISIBLE_HOURS = 7;
 const RANGE_VISIBLE_ROWS = 6;
 const MAX_ROW = HOURS.length - VISIBLE_HOURS;
 const SPOTLIGHT_MS = 1800;
+
+/**
+ * Millis of an ISO instant, or null when the value is missing/unparseable.
+ * The yoga server emits plain instants ("2026-12-04T23:00:00Z"); anything the
+ * browser cannot parse must fall back to the server's own `past` flag instead
+ * of comparing against NaN, which is silently false and keeps finished classes
+ * looking bookable.
+ */
+const parseInstant = (value) => {
+    if (!value) return null;
+    const ms = new Date(value).getTime();
+    return Number.isFinite(ms) ? ms : null;
+};
 
 /**
  * The single yoga screen: a weekly Mon..Sun grid over the 24h clock with the
@@ -90,6 +106,12 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     const [bookForm, setBookForm] = useState({ buyerName: "", buyerUsername: "", paymentMode: "" });
     const [plans, setPlans] = useState([]);
     const [submitting, setSubmitting] = useState(false);
+    // After a booking is saved the dialog becomes a second step instead of
+    // closing: a PAYG buyer gets the transfer instructions, a seller answers
+    // Paid / Not paid. Neither step ever creates the booking again.
+    const [bookStep, setBookStep] = useState("form");
+    const [bookResult, setBookResult] = useState(null);
+    const [payBusy, setPayBusy] = useState(false);
 
     // seller: registered buyers of the clicked occurrence
     const [attendeesOpen, setAttendeesOpen] = useState(false);
@@ -117,13 +139,19 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     const clockOffsetRef = useRef(0);
     const [clockTick, setClockTick] = useState(0);
 
-    const calibratedNow = useCallback(() => Date.now() + clockOffsetRef.current, []);
+    const calibratedNow = useCallback(() => {
+        const now = Date.now() + clockOffsetRef.current;
+        return Number.isFinite(now) ? now : Date.now();
+    }, []);
 
     const effectivePast = useCallback((occ) => {
         if (!occ) return true;
-        if (occ.startsAt) {
-            return calibratedNow() >= new Date(occ.startsAt).getTime();
+        const startsAtMs = parseInstant(occ.startsAt);
+        if (startsAtMs != null) {
+            return calibratedNow() >= startsAtMs;
         }
+        // No usable start instant: the server already decided `past` in the
+        // Asia/Ho_Chi_Minh schedule zone, so trust it.
         return Boolean(occ.past);
     }, [calibratedNow]);
 
@@ -155,8 +183,9 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
             // Capture the offset between the server's calibrated instant and
             // the local clock once per load, so past detection never depends
             // on the visitor's device clock or timezone.
-            if (res.data?.serverNow) {
-                clockOffsetRef.current = new Date(res.data.serverNow).getTime() - Date.now();
+            const serverNowMs = parseInstant(res.data?.serverNow);
+            if (serverNowMs != null) {
+                clockOffsetRef.current = serverNowMs - Date.now();
             }
             setData(res.data);
         } catch (err) {
@@ -185,7 +214,10 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                 toDate: range.to,
             });
             if (res.data?.serverNow) {
-                clockOffsetRef.current = new Date(res.data.serverNow).getTime() - Date.now();
+                const serverNowMs = parseInstant(res.data.serverNow);
+                if (serverNowMs != null) {
+                    clockOffsetRef.current = serverNowMs - Date.now();
+                }
             }
             setRangeItems(res.data?.items || []);
             rangeStaleRef.current = false;
@@ -275,7 +307,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     // change so a booking that shifts the window re-arms the timer.
     useEffect(() => {
         const upcoming = weekOccurrences
-            .map((occ) => occ.startsAt ? new Date(occ.startsAt).getTime() : null)
+            .map((occ) => parseInstant(occ.startsAt))
             .filter((ms) => ms != null && ms > calibratedNow())
             .sort((a, b) => a - b);
         if (upcoming.length === 0) return undefined;
@@ -522,6 +554,22 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
         setBookOpen(true);
     };
 
+    const resetBookDialog = () => {
+        setBookOpen(false);
+        setBookStep("form");
+        setBookResult(null);
+        setBookForm({ buyerName: "", buyerUsername: "", paymentMode: "" });
+    };
+
+    // Closing on the transfer step must NOT pretend the booking vanished: it is
+    // saved and unpaid, and the buyer is told so.
+    const dismissBookDialog = () => {
+        if (submitting || payBusy) return;
+        const wasTransfer = bookStep === "transfer";
+        resetBookDialog();
+        if (wasTransfer) setNotice(t("yoga.savedUnpaid"));
+    };
+
     const handleBook = async () => {
         setSubmitting(true);
         setError("");
@@ -543,16 +591,73 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                     payload.paymentMode = bookForm.paymentMode;
                 }
             }
-            await pubApi.post(`${YOGA}/book`, payload);
-            setBookOpen(false);
-            setNotice(t("yoga.success.booked"));
+            const res = await pubApi.post(`${YOGA}/book`, payload);
+            const result = res.data || {};
+            setBookResult(result);
             await loadCalendar();
             await refreshRangeIfOpen();
+            if (sellerView) {
+                // The seller booked for someone else, so the seller answers
+                // whether that buyer has paid - PLAN or walk-in alike.
+                setBookStep("payment");
+                return;
+            }
+            if (result.requiresConfirmation) {
+                // Saved but unpaid: show the seller's transfer account.
+                setBookStep("transfer");
+                return;
+            }
+            resetBookDialog();
+            setNotice(t("yoga.success.booked"));
         } catch (err) {
             console.error("Booking failed", err);
             setError(err?.response?.data?.errorMessage || t("yoga.errors.book"));
         } finally {
             setSubmitting(false);
+        }
+    };
+
+    /** Buyer says the transfer is done: only a successful save closes the dialog. */
+    const handleConfirmTransfer = async () => {
+        const bookingCode = bookResult?.booking?.bookingCode;
+        if (!bookingCode) return;
+        setPayBusy(true);
+        setError("");
+        try {
+            await pubApi.post(`${YOGA}/payment/confirm`, {
+                token,
+                bookingCode,
+                confirmToken: bookResult.confirmToken || undefined,
+            });
+            resetBookDialog();
+            setNotice(t("yoga.success.paid"));
+            await loadCalendar();
+            await refreshRangeIfOpen();
+        } catch (err) {
+            // The booking stays saved and the dialog stays open so the buyer can
+            // retry; nothing is re-created.
+            console.error("Payment confirmation failed", err);
+            setError(err?.response?.data?.errorMessage || t("yoga.errors.confirmPayment"));
+        } finally {
+            setPayBusy(false);
+        }
+    };
+
+    /** Seller answer to the second step. Attendance is left untouched. */
+    const handleSellerPayment = async (paid) => {
+        const bookingCode = bookResult?.booking?.bookingCode;
+        if (!bookingCode) return;
+        setPayBusy(true);
+        setError("");
+        try {
+            await pubApi.post(`${sellerBase}/booking/payment`, { token, bookingCode, paid });
+            resetBookDialog();
+            setNotice(paid ? t("yoga.success.paid") : t("yoga.success.unpaid"));
+        } catch (err) {
+            console.error("Seller payment update failed", err);
+            setError(err?.response?.data?.errorMessage || t("yoga.errors.confirmPayment"));
+        } finally {
+            setPayBusy(false);
         }
     };
 
@@ -987,20 +1092,15 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                 triggers the load. The table keeps a six-row fixed viewport
                 that scrolls vertically instead of growing the page. */}
             <Box>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: rangeOpen ? 1.5 : 0 }}>
-                    <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={toggleRange}
-                        aria-expanded={rangeOpen}
-                        sx={{ minWidth: 0, px: 1.5 }}
-                    >
-                        {rangeOpen ? t("yoga.collapse") : t("yoga.expand")}
-                    </Button>
-                    <Typography variant="subtitle1" fontWeight={600}>
-                        {t("yoga.classListTitle")}
-                    </Typography>
-                </Stack>
+                {/* The section title is the control: clicking "Classes in range"
+                    opens or closes the list, with the chevron showing the state.
+                    There is no separate Expand/Collapse button any more. */}
+                <SectionToggleHeader
+                    title={t("yoga.classListTitle")}
+                    open={rangeOpen}
+                    onToggle={toggleRange}
+                    sx={{ mb: rangeOpen ? 1.5 : 0 }}
+                />
                 {rangeOpen && (
                     <>
                         <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mb: 1.5 }}>
@@ -1178,9 +1278,20 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                 </DialogActions>
             </Dialog>
 
-            {/* booking dialog */}
-            <Dialog open={bookOpen} onClose={submitting ? undefined : () => setBookOpen(false)} maxWidth="xs" fullWidth>
-                <DialogTitle>{t("yoga.bookTitle")}</DialogTitle>
+            {/* booking dialog: form -> transfer (buyer PAYG) / paid choice (seller) */}
+            <Dialog
+                open={bookOpen}
+                onClose={submitting || payBusy ? undefined : dismissBookDialog}
+                maxWidth="xs"
+                fullWidth
+            >
+                <DialogTitle>
+                    {bookStep === "transfer"
+                        ? t("yoga.transferTitle")
+                        : bookStep === "payment"
+                            ? t("yoga.sellerPaymentTitle")
+                            : t("yoga.bookTitle")}
+                </DialogTitle>
                 <DialogContent>
                     <Stack spacing={2} sx={{ pt: 1 }}>
                         <Typography variant="body2" color="text.secondary">
@@ -1189,56 +1300,124 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                             {bookOccurrence?.date} {bookOccurrence?.startTime}-{bookOccurrence?.endTime}
                             {bookOccurrence?.coach ? ` · ${bookOccurrence.coach}` : ""}
                         </Typography>
-                        {sellerView ? (
-                            <TextField
-                                select
-                                label={t("yoga.bookFor")}
-                                value={bookForm.buyerUsername}
-                                onChange={(e) => setBookForm((p) => ({ ...p, buyerUsername: e.target.value, buyerName: "" }))}
-                                fullWidth
-                            >
-                                <MenuItem value="">
-                                    <em>{t("yoga.walkIn")}</em>
-                                </MenuItem>
-                                {plans.map((plan) => (
-                                    <MenuItem key={plan.buyerUsername} value={plan.buyerUsername}>
-                                        {plan.buyerName} ({plan.remainingDays}{" "}
-                                        {plan.quotaType === "BOOKINGS"
-                                            ? t("yoga.bookingsLeft")
-                                            : t("yoga.daysLeft")}
-                                        )
-                                    </MenuItem>
-                                ))}
-                            </TextField>
-                        ) : null}
-                        {(bookForm.buyerUsername === "" || !sellerView) && (
-                            <TextField
-                                label={t("yoga.buyerName")}
-                                value={bookForm.buyerName}
-                                onChange={(e) => setBookForm((p) => ({ ...p, buyerName: e.target.value }))}
-                                fullWidth
-                                required={!sellerView}
-                            />
+                        {bookStep === "form" && (
+                            <>
+                                {sellerView ? (
+                                    <TextField
+                                        select
+                                        label={t("yoga.bookFor")}
+                                        value={bookForm.buyerUsername}
+                                        onChange={(e) => setBookForm((p) => ({ ...p, buyerUsername: e.target.value, buyerName: "" }))}
+                                        fullWidth
+                                    >
+                                        <MenuItem value="">
+                                            <em>{t("yoga.walkIn")}</em>
+                                        </MenuItem>
+                                        {plans.map((plan) => (
+                                            <MenuItem key={plan.buyerUsername} value={plan.buyerUsername}>
+                                                {plan.buyerName} ({plan.remainingDays}{" "}
+                                                {plan.quotaType === "BOOKINGS"
+                                                    ? t("yoga.bookingsLeft")
+                                                    : t("yoga.daysLeft")}
+                                                )
+                                            </MenuItem>
+                                        ))}
+                                    </TextField>
+                                ) : null}
+                                {(bookForm.buyerUsername === "" || !sellerView) && (
+                                    <TextField
+                                        label={t("yoga.buyerName")}
+                                        value={bookForm.buyerName}
+                                        onChange={(e) => setBookForm((p) => ({ ...p, buyerName: e.target.value }))}
+                                        fullWidth
+                                        required={!sellerView}
+                                    />
+                                )}
+                                {!sellerView && data?.buyerPlan && (
+                                    <TextField
+                                        select
+                                        label={t("yoga.paymentMode")}
+                                        value={bookForm.paymentMode}
+                                        onChange={(e) => setBookForm((p) => ({ ...p, paymentMode: e.target.value }))}
+                                        fullWidth
+                                    >
+                                        <MenuItem value="">{t("yoga.payWithPlan")}</MenuItem>
+                                        <MenuItem value="PAY_AS_YOU_GO">{t("yoga.payAsYouGo")}</MenuItem>
+                                    </TextField>
+                                )}
+                            </>
                         )}
-                        {!sellerView && data?.buyerPlan && (
-                            <TextField
-                                select
-                                label={t("yoga.paymentMode")}
-                                value={bookForm.paymentMode}
-                                onChange={(e) => setBookForm((p) => ({ ...p, paymentMode: e.target.value }))}
-                                fullWidth
-                            >
-                                <MenuItem value="">{t("yoga.payWithPlan")}</MenuItem>
-                                <MenuItem value="PAY_AS_YOU_GO">{t("yoga.payAsYouGo")}</MenuItem>
-                            </TextField>
+                        {bookStep === "transfer" && (
+                            <>
+                                {bookResult?.amount != null && (
+                                    <Alert severity="info">
+                                        {t("yoga.transferAmount", { amount: `${formatVND(bookResult.amount)} ₫` })}
+                                    </Alert>
+                                )}
+                                {bookResult?.transferInfo ? (
+                                    <EnvironmentTransferCard
+                                        transferInfo={bookResult.transferInfo}
+                                        canManage={false}
+                                        compact
+                                    />
+                                ) : (
+                                    <Alert severity="warning">{t("yoga.transferNoInfo")}</Alert>
+                                )}
+                                <Typography variant="caption" color="text.secondary">
+                                    {t("yoga.transferHint")}
+                                </Typography>
+                            </>
+                        )}
+                        {bookStep === "payment" && (
+                            <Typography variant="body2">{t("yoga.sellerPaymentHint")}</Typography>
                         )}
                     </Stack>
                 </DialogContent>
                 <DialogActions>
-                    <Button onClick={() => setBookOpen(false)} disabled={submitting}>{t("common.cancel")}</Button>
-                    <Button onClick={handleBook} variant="contained" disabled={submitting}>
-                        {submitting ? t("yoga.booking") : t("yoga.book")}
-                    </Button>
+                    {bookStep === "form" && (
+                        <>
+                            <Button onClick={() => setBookOpen(false)} disabled={submitting}>
+                                {t("common.cancel")}
+                            </Button>
+                            <Button onClick={handleBook} variant="contained" disabled={submitting}>
+                                {submitting ? t("yoga.booking") : t("yoga.book")}
+                            </Button>
+                        </>
+                    )}
+                    {bookStep === "transfer" && (
+                        <>
+                            <Button onClick={dismissBookDialog} disabled={payBusy}>
+                                {t("yoga.transferLater")}
+                            </Button>
+                            <Button
+                                variant="contained"
+                                onClick={handleConfirmTransfer}
+                                disabled={payBusy || !bookResult?.transferInfo}
+                            >
+                                {payBusy ? t("common.saving") : t("yoga.transferConfirm")}
+                            </Button>
+                        </>
+                    )}
+                    {bookStep === "payment" && (
+                        <>
+                            <Button
+                                variant="outlined"
+                                color="warning"
+                                onClick={() => handleSellerPayment(false)}
+                                disabled={payBusy}
+                            >
+                                {t("yoga.notPaid")}
+                            </Button>
+                            <Button
+                                variant="contained"
+                                color="success"
+                                onClick={() => handleSellerPayment(true)}
+                                disabled={payBusy}
+                            >
+                                {t("yoga.paid")}
+                            </Button>
+                        </>
+                    )}
                 </DialogActions>
             </Dialog>
 

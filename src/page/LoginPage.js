@@ -129,9 +129,9 @@ const LoginPage = () => {
           navigate(`/api/v1/publish/saleUrl?requestUuid=${encodeURIComponent(authData.reqUuid)}`);
           return;
         }
-        // Only sellers have a workspace. Any other role - a buyer created for a
-        // yoga plan, for instance - goes straight back to where they came from,
-        // or to the plan screen, which every non-admin account may open.
+        // A buyer lands on the shared home too - the page itself hides the seller
+        // tools and shows the buyer's profile plus booking history. `next` still wins
+        // when the visitor was sent here from a link they were trying to open.
         if (!isSeller) {
           navigate(isInternalPath(nextParam) ? nextParam : landingRouteFor({
             roles: sessionRoles,
@@ -141,7 +141,7 @@ const LoginPage = () => {
           return;
         }
         if (await hasUsablePlan()) {
-          navigate(isInternalPath(nextParam) ? nextParam : "/sellerHome");
+          navigate(isInternalPath(nextParam) ? nextParam : "/home");
           return;
         }
         // No usable plan yet, so step 2 is the gate. The page the visitor left

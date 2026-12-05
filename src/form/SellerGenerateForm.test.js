@@ -75,15 +75,75 @@ beforeEach(() => {
     global.URL.revokeObjectURL = jest.fn();
 });
 
+describe("SellerGenerateForm plan list", () => {
+    // The reported bug: an ended plan sat first in the list and was selected by
+    // default, so pressing Next answered "this plan ended" while a running plan
+    // was right below it. Each row now says why it cannot pay, and the default
+    // selection is a plan that can.
+    const ENDED_PLAN = {
+        planUserCode: "pu-ended",
+        fee: 3000,
+        planDay: 1,
+        remaining: 1,
+        activeDate: "2026-12-03 00:00:00",
+        endedDate: "2026-12-04 00:00:00",
+        planGroup: "PRODUCT",
+        planState: "ACTIVE",
+    };
+    const RUNNING_PLAN = {
+        planUserCode: "pu-running",
+        fee: 15000,
+        planDay: 7,
+        remaining: 2,
+        activeDate: "2026-11-25 00:00:00",
+        endedDate: "2026-12-09 00:00:00",
+        planGroup: "PRODUCT",
+        planState: "ACTIVE",
+    };
+    const FULL_PLAN = {
+        ...RUNNING_PLAN,
+        planUserCode: "pu-full",
+        remaining: 0,
+    };
+
+    it("preselects a plan that can still pay for a link", async () => {
+        pubApi.get.mockResolvedValue({ data: { items: [ENDED_PLAN, RUNNING_PLAN] } });
+        pubApi.post.mockResolvedValue({ data: allowedGate });
+
+        renderForm();
+        await screen.findByText("15,000 VND");
+        fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+
+        await screen.findByText("Product link type");
+        expect(pubApi.post).toHaveBeenCalledWith(
+            expect.stringContaining("/sellerPlan/check"),
+            null,
+            expect.objectContaining({ params: expect.objectContaining({ planUserCode: "pu-running" }) })
+        );
+    });
+
+    it("labels every row with the reason it cannot pay", async () => {
+        pubApi.get.mockResolvedValue({ data: { items: [ENDED_PLAN, FULL_PLAN] } });
+        pubApi.post.mockResolvedValue({ data: allowedGate });
+
+        renderForm();
+
+        expect(await screen.findByText("Expired")).toBeInTheDocument();
+        expect(screen.getByText("No links left")).toBeInTheDocument();
+        expect(screen.queryByText("Active")).toBeNull();
+    });
+});
+
 describe("SellerGenerateForm plan gate", () => {
     it("disables the link types the running plan cannot pay for, with the reason", async () => {
         pubApi.post.mockImplementation((_url, _body, config) =>
             Promise.resolve({ data: gateFor(config, { YOGA_BOOKING: wrongGroupGate }) }));
 
         renderForm();
-        // The step-1 row shows the plan's own window, start included: the
-        // seller picks a plan knowing when it began, not only when it ends.
-        expect(await screen.findByText(/Valid from: 2026-11-29 08:00:00/)).toBeInTheDocument();
+        // The step-1 row shows the plan's own window, start included, in the
+        // project's DD/MM/YYYY HH:mm display format: the seller picks a plan
+        // knowing when it began, not only when it ends.
+        expect(await screen.findByText(/Valid from: 29\/11\/2026 08:00/)).toBeInTheDocument();
         await goToStep2();
 
         expect(screen.getByRole("button", { name: "Yoga booking" })).toBeDisabled();
@@ -129,13 +189,18 @@ describe("SellerGenerateForm plan gate", () => {
         expect(urls).not.toContain("/api/generator/createSaleEnvironment");
     });
 
-    it("sends the description and video data when creating a standard product", async () => {
+    it("uploads the video and creates the product by reference", async () => {
         pubApi.post.mockImplementation((url) => {
             if (url.includes("generateRequestId")) {
                 return Promise.resolve({ data: { requestUuid: "req-1" } });
             }
             if (url.includes("createSaleEnvironment")) {
                 return Promise.resolve({ data: { urlString: "/p/1" } });
+            }
+            if (url.includes("product-media/uploads")) {
+                return Promise.resolve({
+                    data: { assetId: "asset-video", mediaType: "VIDEO", url: "/m/asset-video" },
+                });
             }
             return Promise.resolve({ data: allowedGate });
         });
@@ -162,10 +227,17 @@ describe("SellerGenerateForm plan gate", () => {
                 productRequest: expect.objectContaining({
                     productName: "Cha bo Hue",
                     description: "Slow-cooked beef broth",
-                    images: ["data:video/mp4;base64,dmlkZW8="],
+                    // The bytes went to the upload endpoint, so the JSON names
+                    // the stored file instead of carrying it.
+                    media: [{ attachmentId: "asset-video", mediaType: "VIDEO" }],
                 }),
             })
         ));
+
+        const upload = pubApi.post.mock.calls
+            .find(([url]) => url.includes("product-media/uploads"));
+        expect(upload[2].params).toEqual({ requestUuid: "req-1" });
+        expect(upload[1]).toBeInstanceOf(FormData);
     });
 
     /**

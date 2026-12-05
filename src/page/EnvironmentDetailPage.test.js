@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import i18n from "../i18n";
 import api, { pubApi } from "../api";
 import PickerProvider from "../components/PickerProvider";
@@ -104,5 +104,26 @@ describe("EnvironmentDetailPage admin console", () => {
 
         expect(await screen.findByTestId("badminton-console")).toBeInTheDocument();
         expect(screen.queryByTestId("yoga-console")).toBeNull();
+    });
+
+    it("offers the window actions that match the environment state", async () => {
+        renderPage();
+
+        // A running link can be closed or stretched, not started again.
+        expect(await screen.findByRole("button", { name: "Deactivate product link" }))
+            .toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Extend sale time" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Activate product link" })).toBeNull();
+    });
+
+    it("opens the activate dialog for a closed environment", async () => {
+        api.get.mockResolvedValue({ data: { ...detail, envStatus: false } });
+        pubApi.get.mockResolvedValue({ data: { items: [] } });
+
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: "Activate product link" }));
+
+        expect(await screen.findByText(/charged to a running plan of the seller/)).toBeInTheDocument();
     });
 });

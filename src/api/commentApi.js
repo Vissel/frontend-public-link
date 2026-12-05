@@ -46,6 +46,15 @@ export const editComment = (uuid, content) => commentApi.put(`/api/v1/comments/$
 export const deleteComment = (uuid) => commentApi.delete(`/api/v1/comments/${uuid}`);
 
 /**
+ * Administrator removal of any comment, with the reason that will be shown in
+ * the comment's own place. `expectedVersion` is the version the admin saw, so a
+ * comment edited in the meantime is refused instead of silently removed.
+ * The route lives under /comment/api/v1/admin/**, admin roles only.
+ */
+export const moderateDeleteComment = (uuid, { reason, reasonCode, expectedVersion } = {}) =>
+  commentApi.post(`/api/v1/admin/comments/${uuid}/delete`, { reason, reasonCode, expectedVersion });
+
+/**
  * Attachment bytes for inline thumbnails. Fetched through axios rather than a
  * plain <img src> so the request carries the ngrok-skip header consistently and
  * the object URL can be revoked; the download itself is public by uuid.

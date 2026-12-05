@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, useLocation, Navigate } from "react-router-dom";
 import LoginPage from "./page/LoginPage";
 import ChangePasswordPage from "./page/ChangePasswordPage";
 import AdminHomePage from "./page/AdminHomePage";
@@ -19,10 +19,11 @@ import PaymentPage from "./page/PaymentPage";
 import BuyerSetupPage from "./page/BuyerSetupPage";
 import NewsPage from "./page/NewsPage";
 import NewsPostPage from "./page/NewsPostPage";
+import AdminNewsManagementPage from "./page/AdminNewsManagementPage";
 
 import { AuthProvider, useAuth } from "./AuthContext";
 import ProtectedRoute from "./ProtectedRoute";
-import SellerHome from "./page/SellerHome";
+import Home from "./page/Home";
 import ErrorPage from "./page/ErrorPage";
 import RedirectionPage from "./page/RedirectionPage";
 import PublinkPage from "./page/PublinkPage";
@@ -192,6 +193,17 @@ function App() {
               }
             />
 
+            <Route element={<ProtectedRoute allowedRoles={["ADMIN", "BADMINTON_ADMIN"]} />}>
+              <Route
+                path="/admin/news"
+                element={
+                  <Layout>
+                    <AdminNewsManagementPage />
+                  </Layout>
+                }
+              />
+            </Route>
+
             <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
               <Route
                 path="/adminHome"
@@ -256,15 +268,6 @@ function App() {
 
             <Route element={<ProtectedRoute allowedRoles={["SELLER"]} />}>
               <Route
-                path="/sellerHome"
-                element={
-                  <Layout>
-                    <SellerHome />
-                  </Layout>
-                }
-              />
-              {/* Pick a plan, transfer the money, wait for activation. */}
-              <Route
                 path="/plans"
                 element={
                   <Layout>
@@ -273,6 +276,23 @@ function App() {
                 }
               />
             </Route>
+
+            {/* Home: the shared workspace. A seller sees their product links and
+                plan; a buyer sees their own profile and booking history. Both
+                roles land here from login, so it is no longer a seller-only
+                route. */}
+            <Route element={<ProtectedRoute allowedRoles={["SELLER", "BUYER"]} />}>
+              <Route
+                path="/home"
+                element={
+                  <Layout>
+                    <Home />
+                  </Layout>
+                }
+              />
+            </Route>
+            {/* Legacy address kept alive for bookmarks and mails already sent. */}
+            <Route path="/sellerHome" element={<Navigate to="/home" replace />} />
 
             {/* Buy more capacity on top of a plan that is already running. Open
               to every role that can own a plan - admins cannot, they have no

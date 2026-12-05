@@ -13,12 +13,13 @@ import {
   Typography,
 } from "@mui/material";
 import { pubApi } from "../api";
+import { buildProductMediaPayload } from "../api/productMediaApi";
 import { useAuth } from "../AuthContext";
 import ProductForm from "./ProductForm";
 import SaleWindowFields from "./SaleWindowFields";
 import { useTranslation } from "react-i18next";
+import dayjs from "dayjs";
 import { groupColor, groupOfProductType, normalizeGroup } from "../util/planGroup";
-import { readFileAsBase64 } from "../util/productMedia";
 import {
   clampedDurationHours,
   effectiveLinkExpiry,
@@ -31,6 +32,55 @@ const formatVND = (value) => {
   const num = Number(value);
   if (!Number.isFinite(num)) return "-";
   return num.toLocaleString("en-US");
+};
+
+/** Plan dates arrive as "yyyy-MM-dd HH:mm:ss" wall-clock strings. */
+const planDateMillis = (value) => {
+  if (!value) return null;
+  const ms = dayjs(String(value).replace(" ", "T")).valueOf();
+  return Number.isFinite(ms) ? ms : null;
+};
+
+const formatPlanDate = (value) => {
+  const ms = planDateMillis(value);
+  return ms == null ? "\u2014" : dayjs(ms).format("DD/MM/YYYY HH:mm");
+};
+
+/**
+ * Why a row cannot pay for a link right now, mirroring the server's
+ * evaluateAssignment order: window first, then quota. The server verdict is
+ * still authoritative; this only labels the list so an expired or used-up row
+ * never has to be discovered by pressing Next.
+ */
+const planStatusOf = (plan) => {
+  if (!plan) return "INACTIVE";
+  if (plan.planState && plan.planState !== "ACTIVE") return "INACTIVE";
+  if (plan.extendDays != null || plan.convertsPlanUserCode) return "INACTIVE";
+  const now = Date.now();
+  const start = planDateMillis(plan.activeDate);
+  const end = planDateMillis(plan.endedDate);
+  if (start != null && start > now) return "NOT_STARTED";
+  if (end == null || end <= now) return "EXPIRED";
+  if (Number(plan.remaining) <= 0) return "QUOTA_EXHAUSTED";
+  return "USABLE";
+};
+
+const PLAN_STATUS_COLOR = {
+  USABLE: "success",
+  NOT_STARTED: "info",
+  "QUOTA_EXHAUSTED": "warning",
+  EXPIRED: "default",
+  INACTIVE: "default",
+};
+
+// Which row to open on when nothing is usable: an exhausted running plan is
+// actionable (close a link), an expired one only points at the plan screen.
+const PLAN_STATUS_RANK = {
+  USABLE: 0,
+  "QUOTA_EXHAUSTED": 1,
+  NOT_STARTED: 2,
+  EXPIRED: 3,
+  INACTIVE: 4,
 };
 
 /**
@@ -95,7 +145,15 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
         const res = await pubApi.get("/api/v1/sellerPlan/myPlans");
         const items = res.data?.items || [];
         setPlans(items);
-        setSelectedPlanCode(items.length > 0 ? items[0].planUserCode : "");
+        // Preselect the row that can actually pay for a link today, and when
+        // none can, the one whose message is actionable. The list is ordered by
+        // the server, so the first row may well be an expired plan while a
+        // running plan sits below it - selecting that expired row made "Next"
+        // answer "this plan ended" for no visible reason.
+        const preferred = items
+          .map((plan) => ({ plan, rank: PLAN_STATUS_RANK[planStatusOf(plan)] ?? 4 }))
+          .sort((a, b) => a.rank - b.rank)[0]?.plan;
+        setSelectedPlanCode(preferred ? preferred.planUserCode : "");
         if (items.length === 0) {
           setPlanNotice(t("sellerGenerate.noPlan"));
         }
@@ -321,17 +379,16 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
       };
 
       if (hasProductData) {
-        const mediaData =
-          productData.media && productData.media.length > 0
-            ? await Promise.all(productData.media.map((item) => readFileAsBase64(item.file || item)))
-            : [];
+        // The bytes go to the upload endpoint and the JSON carries references
+        // only, so a video no longer makes this request megabytes big.
+        const mediaPayload = await buildProductMediaPayload(productData.media || [], requestUuid);
 
         requestBody.productRequest = {
           productName: productData.productName || "",
           description: productData.description || "",
           totalAmount: productData.quantity ? Number(productData.quantity) : 0,
           price: productData.price ? Number(productData.price) : 0,
-          images: mediaData,
+          media: mediaPayload,
           productType: productData.productType || "STANDARD",
         };
       }
@@ -398,6 +455,8 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
               <Stack spacing={1}>
                 {plans.map((plan) => {
                   const isSelected = plan.planUserCode === selectedPlanCode;
+                  const status = planStatusOf(plan);
+                  const usable = status === "USABLE";
                   return (
                     <Box
                       key={plan.planUserCode}
@@ -413,6 +472,9 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
                         border: "1px solid",
                         borderColor: isSelected ? "primary.main" : "divider",
                         bgcolor: isSelected ? "action.selected" : "background.paper",
+                        // A row that cannot pay is still readable (dates and
+                        // reason matter), just visibly not the active choice.
+                        opacity: usable ? 1 : 0.75,
                       }}
                     >
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -428,11 +490,11 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
                       </Typography>
                       <Divider orientation="vertical" flexItem />
                       <Typography variant="caption" color="text.secondary">
-                        {t("sellerGenerate.validFrom")}: {plan.activeDate || "-"}
+                        {t("sellerGenerate.validFrom")}: {formatPlanDate(plan.activeDate)}
                       </Typography>
                       <Divider orientation="vertical" flexItem />
                       <Typography variant="caption" color="text.secondary">
-                        {t("sellerGenerate.validUntil")}: {plan.endedDate || "-"}
+                        {t("sellerGenerate.validUntil")}: {formatPlanDate(plan.endedDate)}
                       </Typography>
                       <Divider orientation="vertical" flexItem />
                       {/* Named per plan: a seller holding both kinds can then see
@@ -444,6 +506,16 @@ const SellerGenerateForm = ({ open, onClose, onSuccess }) => {
                         onClick={() => { }}
                         clickable={false}
                         label={t(`plans.group.${normalizeGroup(plan.planGroup)}.label`)}
+                      />
+                      {/* Why this row can or cannot pay, in its own words - the
+                          dates alone do not separate "expired" from "all
+                          links running". */}
+                      <Chip
+                        size="small"
+                        color={PLAN_STATUS_COLOR[status]}
+                        onClick={() => { }}
+                        clickable={false}
+                        label={t(`sellerGenerate.planStatus.${status}`)}
                       />
                     </Box>
                   );

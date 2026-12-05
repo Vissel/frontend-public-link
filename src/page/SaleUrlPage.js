@@ -99,7 +99,7 @@ const SaleEnvPage = () => {
             <Button
               variant="text"
               sx={{ alignSelf: "flex-start", p: 0, textTransform: "none" }}
-              onClick={() => navigate("/sellerHome")}
+              onClick={() => navigate("/home")}
             >
               {t("saleUrl.backToSellerHome")}
             </Button>
@@ -119,7 +119,7 @@ const SaleEnvPage = () => {
           <Button
             variant="text"
             sx={{ alignSelf: "flex-start", p: 0, textTransform: "none" }}
-            onClick={() => navigate("/sellerHome")}
+            onClick={() => navigate("/home")}
           >
             {t("saleUrl.backToSellerHome")}
           </Button>

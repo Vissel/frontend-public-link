@@ -53,6 +53,7 @@ export const groupKey = (group) => `plans.group.${normalizeGroup(group)}`;
 export const homeRouteFor = (role) => {
     const normalized = String(role || "").toLowerCase();
     if (normalized === "admin") return "/adminHome";
-    if (normalized === "seller") return "/sellerHome";
+    if (normalized === "seller") return "/home";
+    if (normalized === "buyer") return "/home";
     return "/morePlan";
 };

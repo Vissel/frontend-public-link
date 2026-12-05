@@ -199,7 +199,7 @@ describe("MorePlanPage convert tab", () => {
         fireEvent.click(screen.getByRole("button", { name: /difference is lost — convert anyway/ }));
 
         // A conversion is not something to retry, so no order may be created.
-        await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/sellerHome", expect.objectContaining({
+        await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/home", expect.objectContaining({
             state: expect.objectContaining({ planConverted: expect.objectContaining({ result: "NO_PAYMENT" }) }),
         })));
         expect(pubApi.post).toHaveBeenCalledTimes(1);

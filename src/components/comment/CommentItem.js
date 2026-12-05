@@ -86,7 +86,9 @@ const CommentAttachments = ({ attachments }) => {
  * datetime are always shown; the display name is also printed next to the icon.
  *
  * A deleted node renders only a placeholder so its children stay reachable —
- * this is why deletes are soft on the server.
+ * this is why deletes are soft on the server. When a moderator removed it, the
+ * placeholder IS the stored reason, so the thread explains the gap instead of
+ * showing an anonymous "[deleted]".
  */
 const CommentItem = ({
   comment,
@@ -98,10 +100,12 @@ const CommentItem = ({
   loadingReplies = false,
   onLoadReplies,
   canPost = false,
+  canModerate = false,
   currentUser = "",
   onReply,
   onEdit,
   onDelete,
+  onModerateDelete,
   workingUuid = "",
 }) => {
   const { t } = useTranslation();
@@ -158,7 +162,7 @@ const CommentItem = ({
 
           {comment.deleted ? (
             <Typography variant="body2" color="text.disabled" fontStyle="italic" sx={{ mt: 0.25 }}>
-              {t("comment.deletedPlaceholder")}
+              {comment.deletionReason || t("comment.deletedPlaceholder")}
             </Typography>
           ) : editing ? (
             <Box sx={{ mt: 0.75 }}>
@@ -199,6 +203,11 @@ const CommentItem = ({
                   {t("comment.delete")}
                 </Button>
               ) : null}
+              {canModerate && !isAuthor ? (
+                <Button size="small" color="error" onClick={() => onModerateDelete(comment)}>
+                  {t("comment.moderateDelete")}
+                </Button>
+              ) : null}
             </Stack>
           ) : null}
 
@@ -225,10 +234,12 @@ const CommentItem = ({
             childrenNodes={node.children}
             depth={depth + 1}
             canPost={canPost}
+            canModerate={canModerate}
             currentUser={currentUser}
             onReply={onReply}
             onEdit={onEdit}
             onDelete={onDelete}
+            onModerateDelete={onModerateDelete}
             workingUuid={workingUuid}
           />
         ))}

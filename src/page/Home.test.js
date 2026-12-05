@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import i18n from "../i18n";
 import { pubApi } from "../api";
-import SellerHome from "./SellerHome";
+import Home from "./Home";
 
 const mockNavigate = jest.fn();
 
@@ -12,7 +12,12 @@ jest.mock("../api", () => ({
 }));
 
 jest.mock("../AuthContext", () => ({
-    useAuth: () => ({ username: "seller-1", logout: jest.fn() }),
+    useAuth: () => ({
+        username: "seller-1",
+        roles: ["seller"],
+        hasAnyRole: (list) => (list || []).includes("seller"),
+        logout: jest.fn(),
+    }),
 }));
 
 jest.mock("react-router-dom", () => ({
@@ -76,7 +81,7 @@ beforeEach(() => {
 });
 
 it("keeps an inactive link closed to navigation, notices the seller, and disables title editing", async () => {
-    render(<SellerHome />);
+    render(<Home />);
 
     expect(await screen.findByRole("heading", { name: "Seller Home - Nguyen Van A" })).toBeInTheDocument();
     expect(screen.queryByText("Username seller-1")).not.toBeInTheDocument();
@@ -125,13 +130,13 @@ it("falls back to username when no full name exists", async () => {
         return Promise.resolve({ status: 200, data: {} });
     });
 
-    render(<SellerHome />);
+    render(<Home />);
 
     expect(await screen.findByRole("heading", { name: "Seller Home - seller-1" })).toBeInTheDocument();
 });
 
 it("still navigates when an active product row is clicked", async () => {
-    render(<SellerHome />);
+    render(<Home />);
 
     await screen.findByText("Active product");
     fireEvent.click(screen.getByText("Active"));

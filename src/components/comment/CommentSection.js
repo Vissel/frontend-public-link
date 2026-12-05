@@ -1,11 +1,31 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, Box, Button, Divider, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../../AuthContext";
 import CommentComposer from "./CommentComposer";
 import CommentItem from "./CommentItem";
-import { deleteComment, editComment, fetchComments, fetchReplies, postComment } from "../../api/commentApi";
+import {
+  deleteComment,
+  editComment,
+  fetchComments,
+  fetchReplies,
+  moderateDeleteComment,
+  postComment,
+} from "../../api/commentApi";
 import { buildCommentTree } from "../../util/commentFormat";
+import { ADMIN_ROLES } from "../../util/roles";
 
 const PAGE_SIZE = 20;
 
@@ -30,7 +50,8 @@ const buildFormData = ({ targetType, targetId, parentUuid, content, files }) => 
  */
 const CommentSection = ({ targetType, targetId, title, showTitle = true, limit = PAGE_SIZE }) => {
   const { t } = useTranslation();
-  const { isAuthenticated, username } = useAuth();
+  const { isAuthenticated, username, hasAnyRole } = useAuth();
+  const isAdmin = hasAnyRole(ADMIN_ROLES);
 
   const [roots, setRoots] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
@@ -41,6 +62,12 @@ const CommentSection = ({ targetType, targetId, title, showTitle = true, limit =
   // uuid -> { replies: [flat], loaded: bool, loading: bool }
   const [threads, setThreads] = useState({});
   const [error, setError] = useState("");
+  // The comment an administrator is about to remove, plus the reason the thread
+  // will show in its place.
+  const [moderatorTarget, setModeratorTarget] = useState(null);
+  const [moderatorReason, setModeratorReason] = useState("");
+  const [moderatorError, setModeratorError] = useState("");
+  const [moderatorBusy, setModeratorBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (!targetId) return;
@@ -181,6 +208,38 @@ const CommentSection = ({ targetType, targetId, title, showTitle = true, limit =
     }
   };
 
+  // Administrator removal: a real reason is stored and rendered in place, and
+  // the version the admin saw is echoed back so a stale click cannot remove
+  // content that was edited in the meantime.
+  const openModeration = (comment) => {
+    setModeratorTarget(comment);
+    setModeratorReason(t("comment.moderateDefaultReason"));
+    setModeratorError("");
+  };
+
+  const closeModeration = () => {
+    if (moderatorBusy) return;
+    setModeratorTarget(null);
+  };
+
+  const submitModeration = async () => {
+    if (!moderatorTarget) return;
+    setModeratorBusy(true);
+    setModeratorError("");
+    try {
+      await moderateDeleteComment(moderatorTarget.uuid, {
+        reason: moderatorReason.trim() || t("comment.moderateDefaultReason"),
+        expectedVersion: moderatorTarget.version,
+      });
+      setModeratorTarget(null);
+      await refresh();
+    } catch (e) {
+      setModeratorError(writeErrorMessage(e, t, "comment.errors.moderate"));
+    } finally {
+      setModeratorBusy(false);
+    }
+  };
+
   return (
     <Stack spacing={1.5}>
       {showTitle ? (
@@ -230,10 +289,12 @@ const CommentSection = ({ targetType, targetId, title, showTitle = true, limit =
                 loadingReplies={Boolean(thread?.loading)}
                 onLoadReplies={(c) => loadReplies(c.uuid)}
                 canPost={isAuthenticated}
+                canModerate={isAdmin}
                 currentUser={username}
                 onReply={submitReply}
                 onEdit={submitEdit}
                 onDelete={submitDelete}
+                onModerateDelete={openModeration}
                 workingUuid={workingUuid}
               />
             );
@@ -246,12 +307,59 @@ const CommentSection = ({ targetType, targetId, title, showTitle = true, limit =
           {loadingMore ? t("comment.loading") : t("comment.loadMore")}
         </Button>
       ) : null}
+
+      <Dialog
+        open={Boolean(moderatorTarget)}
+        onClose={closeModeration}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{ sx: { borderRadius: 3 } }}
+      >
+        <DialogTitle>{t("comment.moderateDeleteTitle")}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            {moderatorError ? (
+              <Alert severity="error" onClose={() => setModeratorError("")}>
+                {moderatorError}
+              </Alert>
+            ) : null}
+            <Typography variant="body2" color="text.secondary">
+              {t("comment.moderateDeleteBody")}
+            </Typography>
+            {moderatorTarget?.content ? (
+              <Typography variant="body2" sx={{ fontStyle: "italic", wordBreak: "break-word" }}>
+                {moderatorTarget.content}
+              </Typography>
+            ) : null}
+            <TextField
+              label={t("comment.moderateReason")}
+              value={moderatorReason}
+              onChange={(event) => setModeratorReason(event.target.value)}
+              multiline
+              minRows={3}
+              inputProps={{ maxLength: 500 }}
+              helperText={t("comment.moderateReasonHint")}
+              autoComplete="off"
+              enterKeyHint="done"
+              disabled={moderatorBusy}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={closeModeration} disabled={moderatorBusy}>
+            {t("common.cancel")}
+          </Button>
+          <Button color="error" variant="contained" onClick={submitModeration} disabled={moderatorBusy}>
+            {t("comment.moderateSubmit")}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 };
 
 /** Map a write failure's server status onto a localised reason. */
-const writeErrorMessage = (e, t) => {
+const writeErrorMessage = (e, t, fallbackKey = "comment.errors.submit") => {
   const status = e?.response?.status;
   const code = e?.response?.data?.code;
   // The attachment-limit endpoints answer with a stable code the composer maps
@@ -266,9 +374,10 @@ const writeErrorMessage = (e, t) => {
     return t("comment.errors.filetype");
   }
   if (status === 401 || status === 403) return t("comment.errors.forbidden");
+  if (status === 409) return t("comment.errors.stale");
   if (status === 413) return t("comment.errors.combinedSize", { max: "1 MB" });
   if (status === 415) return t("comment.errors.filetype");
-  return t("comment.errors.submit");
+  return t(fallbackKey);
 };
 
 export default CommentSection;

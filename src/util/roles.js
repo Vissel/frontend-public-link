@@ -36,8 +36,10 @@ export const NEWS_AUTHOR_ROLES = [...ADMIN_ROLES, ROLE.WRITER];
 const LANDING_ORDER = [
   { role: ROLE.ADMIN, to: "/adminHome" },
   { role: ROLE.BADMINTON_ADMIN, to: "/adminHome" },
-  { role: ROLE.SELLER, to: "/sellerHome" },
-  { role: ROLE.BUYER, to: "/morePlan" },
+  { role: ROLE.SELLER, to: "/home" },
+  // A buyer shares the same home page as a seller; the page itself hides the
+  // seller tools, so a buyer lands on their profile plus booking history.
+  { role: ROLE.BUYER, to: "/home" },
   // Writer is a capability, not a business account: it owns no plan and has no
   // workspace, so the community feed is the only screen that means something.
   { role: ROLE.WRITER, to: "/news" },

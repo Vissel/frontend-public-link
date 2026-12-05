@@ -33,16 +33,28 @@ beforeAll(async () => {
 
 beforeEach(() => {
     jest.clearAllMocks();
-    pubApi.post.mockResolvedValue({ data: {} });
+    pubApi.post.mockImplementation((url) => Promise.resolve({
+        data: url.includes("product-media/uploads")
+            ? { assetId: "asset-new", mediaType: "VIDEO", url: "/m/asset-new" }
+            : {},
+    }));
     global.URL.createObjectURL = jest.fn(() => "blob:product-media");
     global.URL.revokeObjectURL = jest.fn();
 });
+
+/** The product-update call, which is no longer the first one a new file makes. */
+const updatePayload = () => {
+    const call = pubApi.post.mock.calls
+        .find(([url]) => url === "/api/v1/seller/product/update");
+    return call && call[1];
+};
 
 it("saves the edited description without replacing unchanged media", async () => {
     render(
         <ProductEditDialog
             product={product}
             token="token"
+            requestUuid="req-1"
             onClose={jest.fn()}
             onSaved={jest.fn().mockResolvedValue(undefined)}
         />
@@ -57,7 +69,10 @@ it("saves the edited description without replacing unchanged media", async () =>
         "/api/v1/seller/product/update",
         expect.objectContaining({ description: "New description" })
     ));
-    expect(pubApi.post.mock.calls[0][1]).not.toHaveProperty("listPicProMap");
+    expect(updatePayload()).not.toHaveProperty("listPicProMap");
+    // Nothing new was picked, so no bytes moved.
+    expect(pubApi.post.mock.calls.map(([url]) => url)).not
+        .toContain("/api/v1/product-media/uploads");
 });
 
 it("sends the stock field as the sellable total, not the sold quantity", async () => {
@@ -65,6 +80,7 @@ it("sends the stock field as the sellable total, not the sold quantity", async (
         <ProductEditDialog
             product={product}
             token="token"
+            requestUuid="req-1"
             onClose={jest.fn()}
             onSaved={jest.fn().mockResolvedValue(undefined)}
         />
@@ -76,18 +92,19 @@ it("sends the stock field as the sellable total, not the sold quantity", async (
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
 
     await waitFor(() => expect(pubApi.post).toHaveBeenCalled());
-    const payload = pubApi.post.mock.calls[0][1];
+    const payload = updatePayload();
     // amount is the sold quantity and must come back unchanged; the seller
     // edited the total they can sell.
     expect(payload.amount).toBe(10);
     expect(payload.totalAmount).toBe(25);
 });
 
-it("uploads one video with its media type and saves it with the description", async () => {
+it("uploads one video and saves it by reference, keeping the untouched picture", async () => {
     render(
         <ProductEditDialog
             product={product}
             token="token"
+            requestUuid="req-1"
             onClose={jest.fn()}
             onSaved={jest.fn().mockResolvedValue(undefined)}
         />
@@ -102,12 +119,54 @@ it("uploads one video with its media type and saves it with the description", as
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
 
     await waitFor(() => expect(pubApi.post).toHaveBeenCalled());
-    const payload = pubApi.post.mock.calls[0][1];
+    const payload = updatePayload();
     expect(payload.description).toBe("Old description");
     expect(payload.listPicProMap).toHaveLength(2);
-    expect(payload.listPicProMap[1]).toEqual(expect.objectContaining({
-        data: "data:video/mp4;base64,dmlkZW8=",
-        mediaType: "VIDEO",
+    // The new file went up on its own and comes back as a reference; the
+    // existing picture keeps travelling as the inline bytes the page read.
+    expect(payload.listPicProMap[1]).toEqual({
         title: "product-video",
-    }));
+        attachmentId: "asset-new",
+        mediaType: "VIDEO",
+    });
+    expect(payload.listPicProMap[0]).toEqual({
+        title: "product-image",
+        data: "data:image/png;base64,AAA",
+        mediaType: "IMAGE",
+    });
+    const upload = pubApi.post.mock.calls
+        .find(([url]) => url === "/api/v1/product-media/uploads");
+    expect(upload[1]).toBeInstanceOf(FormData);
+    expect(upload[2].params).toEqual({ requestUuid: "req-1" });
+});
+
+it("leaves an untouched on-disk gallery out of the save instead of re-uploading it", async () => {
+    const onDisk = {
+        ...product,
+        listPicProMap: [{
+            attachmentId: "asset-9",
+            url: "/publiclink/api/v1/publish/product-media/asset-9",
+            title: "product-image",
+            mediaType: "IMAGE",
+        }],
+    };
+    render(
+        <ProductEditDialog
+            product={onDisk}
+            token="token"
+            requestUuid="req-1"
+            onClose={jest.fn()}
+            onSaved={jest.fn().mockResolvedValue(undefined)}
+        />
+    );
+
+    fireEvent.change(screen.getByLabelText("Description"), {
+        target: { value: "Rewritten" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(pubApi.post).toHaveBeenCalled());
+    // An unchanged gallery is not "media changed", so the save carries no list
+    // at all and the picture row is left exactly as it is.
+    expect(updatePayload()).not.toHaveProperty("listPicProMap");
 });

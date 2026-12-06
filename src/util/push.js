@@ -44,6 +44,33 @@ const urlBase64ToUint8Array = (base64String) => {
   return output;
 };
 
+const VAPID_PUBLIC_KEY_LENGTH = 65;
+const UNCOMPRESSED_POINT_PREFIX = 0x04;
+
+/**
+ * The key, decoded, or null when it cannot be a VAPID public key.
+ *
+ * A VAPID public key is one uncompressed P-256 point: exactly 65 bytes, first
+ * byte 0x04. Anything else - the private key pasted into the public slot, a
+ * value cut short by the env file parser, a file path instead of a key - makes
+ * pushManager.subscribe() reject with InvalidAccessError on Chrome, Firefox and
+ * Safari alike. The browser is right to refuse; only the server is wrong, but
+ * the refusal arrives looking like a browser problem. Checking the shape here
+ * lets the UI say which side is broken.
+ */
+const decodeApplicationServerKey = (key) => {
+  let bytes;
+  try {
+    bytes = urlBase64ToUint8Array(key);
+  } catch {
+    return null;
+  }
+  if (bytes.length !== VAPID_PUBLIC_KEY_LENGTH || bytes[0] !== UNCOMPRESSED_POINT_PREFIX) {
+    return null;
+  }
+  return bytes;
+};
+
 /**
  * Service workers - and therefore push - exist only in a secure context:
  * https, or the http://localhost / 127.0.0.1 special case. On any other plain
@@ -221,6 +248,16 @@ export const enablePush = async ({ includeChat = false } = {}) => {
   if (!key) {
     return { ok: false, reason: "notConfigured" };
   }
+  // Before the permission prompt, not after: an unusable key means the
+  // subscription can never succeed, and prompting for a doomed one is noise.
+  const applicationServerKey = decodeApplicationServerKey(key);
+  if (!applicationServerKey) {
+    console.warn(
+      "The VAPID public key from the server is not a P-256 public key " +
+      `(${key.length} characters); nothing can be pushed with it`,
+    );
+    return { ok: false, reason: "badKey" };
+  }
 
   const permission = await Notification.requestPermission();
   if (permission !== "granted") {
@@ -232,7 +269,6 @@ export const enablePush = async ({ includeChat = false } = {}) => {
     return { ok: false, reason: "unsupported" };
   }
 
-  const applicationServerKey = urlBase64ToUint8Array(key);
   let subscription = await currentSubscription(registration);
   if (subscription && !signedWithSameKey(subscription, applicationServerKey)) {
     // The stored subscription was created with a different VAPID pair, so this
@@ -250,11 +286,14 @@ export const enablePush = async ({ includeChat = false } = {}) => {
       });
     } catch (error) {
       // Permission is granted and PushManager exists, so this is the browser
-      // refusing: a private window, a permission reset mid-flight, or a push
-      // service the profile cannot reach. Not the same thing as "unsupported",
-      // and saying so was actively misleading.
+      // refusing: a private window, a permission reset mid-flight, a push
+      // service the profile cannot reach, or a profile with push messaging
+      // switched off. Not the same thing as "unsupported", and saying so was
+      // actively misleading. The error name is carried out so the notice can
+      // name it - NotAllowedError, AbortError and InvalidStateError point at
+      // completely different fixes.
       console.warn("The browser refused the push subscription", error);
-      return { ok: false, reason: "blocked" };
+      return { ok: false, reason: "blocked", error: (error && error.name) || "" };
     }
   } else {
     // Reusing an existing subscription still re-posts it to the backends, which

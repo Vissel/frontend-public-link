@@ -79,19 +79,27 @@ const removeBrowser = () => {
 
 const vapid = (publicKey, configured = true) => ({ data: { publicKey, configured } });
 
-// A real base64url P-256 key is 87 chars; urlBase64ToUint8Array only needs valid
-// base64, and atob rejects the url alphabet, so these are plain base64.
-const KEY_B64 = "cHVibGljLWtleQ==";
+// A real VAPID public key: one uncompressed P-256 point, 65 bytes, 87 base64url
+// characters. The shape matters - push.js refuses anything else before it asks
+// for permission, because a browser given a non-key rejects with
+// InvalidAccessError and the failure reads like a browser limitation.
+const KEY_B64 = "BJW3gci4kH5f0FuhD8ZwjT0Pm5OJPe_zRfN3yhVZXvdZAXECY3agPg56Sz_lJHhm74mOgv8T6DdTBz3pQeh_bz8";
+// A second real key: what a rotated pair hands out.
+const OTHER_KEY_B64 = "BAX8Rt4aOpLkEq04oz8xF6Ajy-6ulptOLx9zIIgo3dt70cokTSfzd64xtpPok9kkUz-iRM0no1itmpqw4DnaKuU";
 
-/** The same bytes push.js builds, as the ArrayBuffer a subscription reports. */
-const keyBuffer = (base64) => {
-    const raw = window.atob(base64);
+/** The same bytes push.js builds, as what a subscription reports as its key. */
+const keyBuffer = (base64url) => {
+    // VAPID keys use the url alphabet, and atob only knows the plain one.
+    const raw = window.atob(base64url.replace(/-/g, "+").replace(/_/g, "/"));
     const bytes = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i += 1) {
         bytes[i] = raw.charCodeAt(i);
     }
     return bytes.buffer;
 };
+
+/** A browser error carries its meaning in `name`, not in the message. */
+const namedError = (name, message = name) => Object.assign(new Error(message), { name });
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -204,7 +212,7 @@ describe("enablePush", () => {
 
     it("falls back to the chat key for an administrator when only chat-app is configured", async () => {
         mockPubGet.mockResolvedValue({ data: { publicKey: "", configured: false } });
-        mockChatVapid.mockResolvedValue(vapid("Y2hhdC1rZXk="));
+        mockChatVapid.mockResolvedValue(vapid(OTHER_KEY_B64));
 
         const result = await push.enablePush({ includeChat: true });
         expect(result.ok).toBe(true);
@@ -213,8 +221,8 @@ describe("enablePush", () => {
 
     it("warns when the two backends were given different key pairs", async () => {
         const warn = jest.spyOn(console, "warn").mockImplementation(() => { });
-        mockPubGet.mockResolvedValue(vapid("a2V5LW9uZQ=="));
-        mockChatVapid.mockResolvedValue(vapid("a2V5LXR3bw=="));
+        mockPubGet.mockResolvedValue(vapid(KEY_B64));
+        mockChatVapid.mockResolvedValue(vapid(OTHER_KEY_B64));
 
         // Only one of them can ever address this browser, so it must be loud.
         await push.enablePush({ includeChat: true });
@@ -222,9 +230,33 @@ describe("enablePush", () => {
         warn.mockRestore();
     });
 
-    it("reports blocked when subscribing itself throws", async () => {
-        installBrowser({ subscribeError: new Error("NotAllowedError") });
-        await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "blocked" });
+    it("blames the server's key, not the browser, when it is not a P-256 public key", async () => {
+        // What the private key in the public slot, or a truncated env value, looks
+        // like: subscribe() would reject with InvalidAccessError on Chrome,
+        // Firefox and Safari alike, and the notice would blame the browser.
+        mockPubGet.mockResolvedValue(vapid("cHVibGljLWtleQ=="));
+
+        await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "badKey" });
+        // Doomed anyway, so the one-shot permission prompt must not be spent.
+        expect(window.Notification.requestPermission).not.toHaveBeenCalled();
+        expect(mockSubscribe).not.toHaveBeenCalled();
+    });
+
+    it("rejects a file path handed out as the push key", async () => {
+        // The neighbouring RSA settings are paths, so this mistake is natural.
+        mockPubGet.mockResolvedValue(vapid("/etc/publiclink/vapid.pub"));
+
+        await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "badKey" });
+        expect(mockSubscribe).not.toHaveBeenCalled();
+    });
+
+    it("reports blocked when subscribing itself throws, and names the browser error", async () => {
+        installBrowser({ subscribeError: namedError("NotAllowedError", "permission denied") });
+
+        // The name is the only thing that separates a private window from a
+        // profile with push messaging disabled, so it must survive.
+        await expect(push.enablePush())
+            .resolves.toEqual({ ok: false, reason: "blocked", error: "NotAllowedError" });
     });
 
     it("waits for an active worker instead of failing on a fresh registration", async () => {

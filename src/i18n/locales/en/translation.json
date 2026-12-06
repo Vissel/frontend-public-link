@@ -832,6 +832,7 @@
             "unsupported": "This browser cannot receive push notifications. On an iPhone or iPad, add the site to the Home Screen first and open it from there.",
             "insecure": "Notifications need an HTTPS connection. This page is open over plain HTTP, so the browser blocks them.",
             "blocked": "The browser refused to create the subscription. Check that notifications are allowed for this site and that the window is not private.",
+            "badKey": "The server's push key is not a usable VAPID public key. It must be the 65-byte public key, not the private key and not a file path.",
             "server": "The browser subscribed, but the server did not record it. Push is not deployed on the backend yet."
         }
     },
@@ -964,6 +965,7 @@
         "notifyUnsupported": "This browser cannot receive background notifications.",
         "notifyInsecure": "Notifications need an HTTPS connection. This page is open over plain HTTP, so the browser blocks them.",
         "notifyBlocked": "The browser refused to create the subscription. Check that notifications are allowed for this site and that the window is not private.",
+        "notifyBadKey": "The server's push key is not a usable VAPID public key. It must be the 65-byte public key, not the private key and not a file path.",
         "notifyServer": "The browser subscribed, but the server did not record it. Push is not deployed on the chat service yet.",
         "notifyNotConfigured": "Push is not configured on the server yet.",
         "status": {

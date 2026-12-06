@@ -126,7 +126,14 @@ const NotificationBell = () => {
             // may be registered there. Bell notifications are unaffected.
             const result = await enablePush({ includeChat: isAdmin });
             setPushOn(Boolean(result.ok));
-            setPushNotice(result.ok ? "" : t(`notificationBell.push.${result.reason}`));
+            // The browser's own error name (NotAllowedError, AbortError,
+            // InvalidStateError) is the only way to tell a private window from a
+            // profile with push messaging disabled; the sentence cannot.
+            setPushNotice(
+                result.ok
+                    ? ""
+                    : t(`notificationBell.push.${result.reason}`) + (result.error ? ` [${result.error}]` : ""),
+            );
         } finally {
             setPushBusy(false);
         }

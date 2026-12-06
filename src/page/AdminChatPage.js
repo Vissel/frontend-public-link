@@ -59,6 +59,7 @@ const PUSH_NOTICE_KEYS = {
     insecure: "adminChat.notifyInsecure",
     blocked: "adminChat.notifyBlocked",
     server: "adminChat.notifyServer",
+    badKey: "adminChat.notifyBadKey",
 };
 
 const SearchSvgIcon = (props) => (
@@ -491,7 +492,10 @@ const AdminChatPage = () => {
                 const result = await enablePush({ includeChat: true });
                 setPushOn(Boolean(result.ok));
                 if (!result.ok) {
-                    setNotice(t(PUSH_NOTICE_KEYS[result.reason] || "adminChat.notifyUnsupported"));
+                    // The browser's error name is what separates a private window
+                    // from a profile with push messaging disabled.
+                    const detail = result.error ? ` [${result.error}]` : "";
+                    setNotice(t(PUSH_NOTICE_KEYS[result.reason] || "adminChat.notifyUnsupported") + detail);
                 } else {
                     setNotice("");
                 }

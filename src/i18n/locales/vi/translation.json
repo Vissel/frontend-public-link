@@ -832,6 +832,7 @@
             "unsupported": "Trình duyệt này không nhận được thông báo push. Trên iPhone hoặc iPad, hãy thêm trang vào Màn hình chính rồi mở từ đó.",
             "insecure": "Thông báo nền cần kết nối HTTPS. Trang này đang mở bằng HTTP nên trình duyệt chặn thông báo.",
             "blocked": "Trình duyệt từ chối tạo đăng ký thông báo. Hãy kiểm tra quyền thông báo của trang và tránh cửa sổ ẩn danh.",
+            "badKey": "Khóa push của máy chủ không phải khóa công khai VAPID hợp lệ. Phải là khóa công khai 65 byte, không phải khóa bí mật và không phải đường dẫn tệp.",
             "server": "Trình duyệt đã đăng ký nhưng máy chủ không ghi nhận. Chức năng push chưa được triển khai trên máy chủ."
         }
     },
@@ -964,6 +965,7 @@
         "notifyUnsupported": "Trình duyệt này không hỗ trợ thông báo nền.",
         "notifyInsecure": "Thông báo nền cần kết nối HTTPS. Trang này đang mở bằng HTTP nên trình duyệt chặn thông báo.",
         "notifyBlocked": "Trình duyệt từ chối tạo đăng ký thông báo. Hãy kiểm tra quyền thông báo của trang và tránh cửa sổ ẩn danh.",
+        "notifyBadKey": "Khóa push của máy chủ không phải khóa công khai VAPID hợp lệ. Phải là khóa công khai 65 byte, không phải khóa bí mật và không phải đường dẫn tệp.",
         "notifyServer": "Trình duyệt đã đăng ký nhưng máy chủ không ghi nhận. Chức năng push chưa được triển khai trên dịch vụ chat.",
         "notifyNotConfigured": "Máy chủ chưa cấu hình push.",
         "status": {

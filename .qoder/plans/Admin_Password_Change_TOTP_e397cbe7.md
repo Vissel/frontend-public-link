@@ -29,7 +29,7 @@ import smtplib
 from email.message import EmailMessage
 m = EmailMessage()
 m["From"] = "jadenguyen916@gmail.com"          # must equal MAIL_USERNAME
-m["To"]   = "jellyNg0701@proton.me"
+m["To"]   = "jelly1512@proton.me"
 m["Subject"] = "[PublicLink] SMTP pre-flight"
 m.set_content("If this arrived, Gmail SMTP + egress 587 work.")
 with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as s:
@@ -112,7 +112,7 @@ Mono<Result<SuperAdminResetPasswordResponse>> resetAdminPassword(SuperAdminReset
 
 **`user/src/main/java/com/qrpublic/apartment/user/service/UserServiceImpl.java`**
 - New collaborators: `@Autowired MailSenderService mailSenderService`, `@Autowired MailTemplates mailTemplates`, `@Autowired AdminPassChangeTicketStore ticketStore`, `@Value("${admin.passchange.mail.recipient}") String otpRecipient`, `@Value("${admin.passchange.mail.reply-to:}") String otpReplyTo`, `@Value("${admin.passchange.allowed-roles:Admin,Badminton_Admin}") String allowedRolesCsv`. Recipient and Reply-To are **feature policy**, so they live here and not in the transport. Reuse the existing `SecureRandom` pattern from `generateFirstPassword` for the code: `String.format("%06d", secureRandom.nextInt(1_000_000))`.
-- `requestAdminPasswordChange` = `Mono.fromCallable(() -> doRequestAdminPasswordChange(userName)).subscribeOn(Schedulers.boundedElastic())`. No transaction (nothing is written to the DB), and `boundedElastic` is mandatory because the SMTP send blocks. Order of checks:
+- `requestAdminPasswordChange` = `Mono.fromCallable(() -> doRequestAdminPasswordChange(userName)).subscribeOn(Schedulers.boundedElastic())`. Nothing is written to the DB, but the read **must** be wrapped in `transactionTemplate.execute(status -> userEntityRepository.findByUsername(userName))`: that shared finder is declared `@Lock(PESSIMISTIC_WRITE)` and Hibernate rejects a pessimistic lock outside a transaction with `TransactionRequiredException: Query requires transaction be in progress` (observed as a 500 in production). Scope the transaction to that single read so the blocking SMTP send happens outside it and a 10-second provider timeout never holds the user row. `boundedElastic` is mandatory because the SMTP send blocks. Order of checks:
   1. blank username -> 400
   2. `!mailSenderService.isConfigured()` or blank `otpRecipient` -> 503 "Admin password change is not configured: SMTP credentials or the OTP recipient are missing."
   3. `userEntityRepository.findByUsername` empty -> 404; role not allowed -> 403. Both before any mail is sent, so a typo does not dispatch an email.
@@ -166,7 +166,7 @@ mail.from=${MAIL_FROM:${MAIL_USERNAME:}}
 mail.reply-to=${MAIL_REPLY_TO:${MAIL_USERNAME:}}
 
 # Admin password change (SuperAdminController) - feature policy, not transport.
-admin.passchange.mail.recipient=${ADMIN_PASSCHANGE_OTP_RECIPIENT:jellyNg0701@proton.me}
+admin.passchange.mail.recipient=${ADMIN_PASSCHANGE_OTP_RECIPIENT:jelly1512@proton.me}
 admin.passchange.mail.reply-to=${ADMIN_PASSCHANGE_MAIL_REPLY_TO:}
 admin.passchange.ticket-ttl-seconds=${ADMIN_PASSCHANGE_TICKET_TTL_SECONDS:60}
 admin.passchange.reissue-cooldown-seconds=${ADMIN_PASSCHANGE_REISSUE_COOLDOWN_SECONDS:10}
@@ -189,7 +189,7 @@ Placed after line 102 it would be shadowed, and the generic `/api/v1/user/**` pe
 
 ## Modified files - publiclink-deployment
 
-- `deploy/publiclink.env.example`: rename the `Mail (backup OTP)` block to `Mail (shared)` and document that `MAIL_USERNAME` doubles as the From address, that a Gmail sender needs `MAIL_HOST=smtp.gmail.com` plus an App Password, that Proton needs the Proton address as From, and that `MAIL_FROM`/`MAIL_REPLY_TO` override the module defaults only for an address the provider actually permits. Add `ADMIN_PASSCHANGE_OTP_RECIPIENT=jellyNg0701@proton.me`, `ADMIN_PASSCHANGE_MAIL_REPLY_TO=` (empty = the account identity), `ADMIN_PASSCHANGE_TICKET_TTL_SECONDS=60` (with a note that 60 s is aggressive for mail delivery and 180 is the safer value if codes arrive late), `ADMIN_PASSCHANGE_REISSUE_COOLDOWN_SECONDS=10`, `ADMIN_PASSCHANGE_ALLOWED_ROLES=Admin,Badminton_Admin`.
+- `deploy/publiclink.env.example`: rename the `Mail (backup OTP)` block to `Mail (shared)` and document that `MAIL_USERNAME` doubles as the From address, that a Gmail sender needs `MAIL_HOST=smtp.gmail.com` plus an App Password, that Proton needs the Proton address as From, and that `MAIL_FROM`/`MAIL_REPLY_TO` override the module defaults only for an address the provider actually permits. Add `ADMIN_PASSCHANGE_OTP_RECIPIENT=jelly1512@proton.me`, `ADMIN_PASSCHANGE_MAIL_REPLY_TO=` (empty = the account identity), `ADMIN_PASSCHANGE_TICKET_TTL_SECONDS=60` (with a note that 60 s is aggressive for mail delivery and 180 is the safer value if codes arrive late), `ADMIN_PASSCHANGE_REISSUE_COOLDOWN_SECONDS=10`, `ADMIN_PASSCHANGE_ALLOWED_ROLES=Admin,Badminton_Admin`.
 - `deploy/windows/qa-env.bat.example`: add the `MAIL_*` block, which is missing entirely today, so QA can exercise the flow at all. Note that QA binds `server.address=0.0.0.0`, so the curl must run on the Windows box itself - from the Mac the filter rejects the LAN address by design.
 - `deploy/systemd/publiclink-user.service`: no change needed; it already loads `/etc/publiclink/publiclink.env`, so `MAIL_*` reaches the user service automatically.
 - `build-and-deploy.sh`: advisory warnings beside the existing `SELF_SERVICE_ADMIN_USERNAME` check (~line 673) - empty `MAIL_USERNAME`/`MAIL_PASSWORD` means `/passChangeRequest` answers 503, and a non-Gmail `MAIL_HOST` combined with a Gmail `MAIL_USERNAME` means the provider will reject the From. Warnings only; leave `RUNTIME_OK` alone.
@@ -226,7 +226,7 @@ Negatives to prove: replaying the ticket -> 401; three wrong codes -> ticket dea
 ## Assumptions
 
 - Gmail SMTP with an App Password for `jadenguyen916@gmail.com`, because the requested sender cannot be used through Proton's SMTP. If you would rather not create an App Password, the only change is `MAIL_HOST`/`MAIL_USERNAME` and the From becomes your Proton address - no code difference, since From is read from `spring.mail.username`.
-- Recipient `jellyNg0701@proton.me`, target account supplied in the body as `userName` (matching the sibling endpoints) and restricted to the configured admin roles.
+- Recipient `jelly1512@proton.me`, target account supplied in the body as `userName` (matching the sibling endpoints) and restricted to the configured admin roles.
 - 60-second TTL kept as instructed, env-overridable, with the send duration logged so the value can be tuned against real delivery times.
 - Plaintext `newPassword`/`confirmPassword` over loopback, so no `rsaClient.decrypt` on this path; three independent guards keep it off-box (bind address, InternalOnlyWebFilter with the no-proxy-header rule, gateway denyAll).
 - No reuse of publiclink-app's `backup_otp` table: it lives in another schema owned by another service, and a 60-second code needs no persistence.

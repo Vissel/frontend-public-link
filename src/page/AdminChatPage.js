@@ -49,6 +49,18 @@ const TYPING_BEACON_MS = 3000;
 // behind it - 100dvh does not shrink when the keyboard opens.
 const PANE_HEIGHT = "calc(var(--vvh, 100dvh) - 190px)";
 
+// Why the push switch refused, one message per reason push.js can report. A
+// single fallback used to cover "no PushManager", "the browser refused" and
+// "the server never recorded it", which made a backend problem look like an
+// unsupported browser.
+const PUSH_NOTICE_KEYS = {
+    notConfigured: "adminChat.notifyNotConfigured",
+    denied: "adminChat.notifyDenied",
+    insecure: "adminChat.notifyInsecure",
+    blocked: "adminChat.notifyBlocked",
+    server: "adminChat.notifyServer",
+};
+
 const SearchSvgIcon = (props) => (
     <SvgIcon {...props} viewBox="0 0 24 24">
         <path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 10-.7.7l.27.28v.79l5 4.99L20.49 19zm-6 0A7 7 0 119.5 4 7 7 0 019.5 14z" />
@@ -479,15 +491,7 @@ const AdminChatPage = () => {
                 const result = await enablePush({ includeChat: true });
                 setPushOn(Boolean(result.ok));
                 if (!result.ok) {
-                    setNotice(
-                        result.reason === "notConfigured"
-                            ? t("adminChat.notifyNotConfigured")
-                            : result.reason === "denied"
-                                ? t("adminChat.notifyDenied")
-                                : result.reason === "insecure"
-                                    ? t("adminChat.notifyInsecure")
-                                    : t("adminChat.notifyUnsupported"),
-                    );
+                    setNotice(t(PUSH_NOTICE_KEYS[result.reason] || "adminChat.notifyUnsupported"));
                 } else {
                     setNotice("");
                 }

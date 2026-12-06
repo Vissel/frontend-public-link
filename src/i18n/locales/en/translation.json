@@ -830,7 +830,9 @@
             "notConfigured": "Push is not configured on the server yet.",
             "denied": "This browser is blocking notifications for the site. Allow them in the browser's site settings, then try again.",
             "unsupported": "This browser cannot receive push notifications. On an iPhone or iPad, add the site to the Home Screen first and open it from there.",
-            "insecure": "Notifications need an HTTPS connection. This page is open over plain HTTP, so the browser blocks them."
+            "insecure": "Notifications need an HTTPS connection. This page is open over plain HTTP, so the browser blocks them.",
+            "blocked": "The browser refused to create the subscription. Check that notifications are allowed for this site and that the window is not private.",
+            "server": "The browser subscribed, but the server did not record it. Push is not deployed on the backend yet."
         }
     },
     "countdown": {
@@ -961,6 +963,8 @@
         "notifyDenied": "Notifications are blocked in the browser settings for this site.",
         "notifyUnsupported": "This browser cannot receive background notifications.",
         "notifyInsecure": "Notifications need an HTTPS connection. This page is open over plain HTTP, so the browser blocks them.",
+        "notifyBlocked": "The browser refused to create the subscription. Check that notifications are allowed for this site and that the window is not private.",
+        "notifyServer": "The browser subscribed, but the server did not record it. Push is not deployed on the chat service yet.",
         "notifyNotConfigured": "Push is not configured on the server yet.",
         "status": {
             "ACTIVE": "Active",

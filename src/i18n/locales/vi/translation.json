@@ -830,7 +830,9 @@
             "notConfigured": "Máy chủ chưa cấu hình push.",
             "denied": "Trình duyệt đang chặn thông báo của trang này. Vui lòng cho phép trong phần cài đặt trang rồi thử lại.",
             "unsupported": "Trình duyệt này không nhận được thông báo push. Trên iPhone hoặc iPad, hãy thêm trang vào Màn hình chính rồi mở từ đó.",
-            "insecure": "Thông báo nền cần kết nối HTTPS. Trang này đang mở bằng HTTP nên trình duyệt chặn thông báo."
+            "insecure": "Thông báo nền cần kết nối HTTPS. Trang này đang mở bằng HTTP nên trình duyệt chặn thông báo.",
+            "blocked": "Trình duyệt từ chối tạo đăng ký thông báo. Hãy kiểm tra quyền thông báo của trang và tránh cửa sổ ẩn danh.",
+            "server": "Trình duyệt đã đăng ký nhưng máy chủ không ghi nhận. Chức năng push chưa được triển khai trên máy chủ."
         }
     },
     "countdown": {
@@ -961,6 +963,8 @@
         "notifyDenied": "Thông báo đang bị chặn trong cài đặt trình duyệt cho trang này.",
         "notifyUnsupported": "Trình duyệt này không hỗ trợ thông báo nền.",
         "notifyInsecure": "Thông báo nền cần kết nối HTTPS. Trang này đang mở bằng HTTP nên trình duyệt chặn thông báo.",
+        "notifyBlocked": "Trình duyệt từ chối tạo đăng ký thông báo. Hãy kiểm tra quyền thông báo của trang và tránh cửa sổ ẩn danh.",
+        "notifyServer": "Trình duyệt đã đăng ký nhưng máy chủ không ghi nhận. Chức năng push chưa được triển khai trên dịch vụ chat.",
         "notifyNotConfigured": "Máy chủ chưa cấu hình push.",
         "status": {
             "ACTIVE": "Đang hoạt động",

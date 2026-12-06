@@ -36,7 +36,7 @@ const SUBSCRIPTION = {
     keys: { p256dh: "p256dh-value", auth: "auth-value" },
 };
 
-const installBrowser = ({ permission = "granted", subscribeError = null } = {}) => {
+const installBrowser = ({ permission = "granted", subscribeError = null, active = {} } = {}) => {
     mockSubscribe.mockReset().mockImplementation(async () => {
         if (subscribeError) {
             throw subscribeError;
@@ -44,12 +44,16 @@ const installBrowser = ({ permission = "granted", subscribeError = null } = {}) 
         return { toJSON: () => SUBSCRIPTION, unsubscribe: jest.fn().mockResolvedValue(undefined) };
     });
     mockGetSubscription.mockReset().mockResolvedValue(null);
-    mockRegister.mockReset().mockResolvedValue({
+    // `active` is what push.js checks before subscribing: a registration with no
+    // active worker cannot be subscribed on yet.
+    const registration = {
+        active,
         pushManager: {
             subscribe: (...args) => mockSubscribe(...args),
             getSubscription: (...args) => mockGetSubscription(...args),
         },
-    });
+    };
+    mockRegister.mockReset().mockResolvedValue(registration);
 
     window.PushManager = function PushManager() { };
     window.Notification = {
@@ -58,7 +62,12 @@ const installBrowser = ({ permission = "granted", subscribeError = null } = {}) 
     };
     Object.defineProperty(navigator, "serviceWorker", {
         configurable: true,
-        value: { register: (...args) => mockRegister(...args), getRegistration: async () => undefined },
+        value: {
+            register: (...args) => mockRegister(...args),
+            getRegistration: async () => undefined,
+            // Same registration, so the wait resolves onto something usable.
+            ready: Promise.resolve(registration),
+        },
     });
 };
 
@@ -70,12 +79,24 @@ const removeBrowser = () => {
 
 const vapid = (publicKey, configured = true) => ({ data: { publicKey, configured } });
 
+// A real base64url P-256 key is 87 chars; urlBase64ToUint8Array only needs valid
+// base64, and atob rejects the url alphabet, so these are plain base64.
+const KEY_B64 = "cHVibGljLWtleQ==";
+
+/** The same bytes push.js builds, as the ArrayBuffer a subscription reports. */
+const keyBuffer = (base64) => {
+    const raw = window.atob(base64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) {
+        bytes[i] = raw.charCodeAt(i);
+    }
+    return bytes.buffer;
+};
+
 beforeEach(() => {
     jest.clearAllMocks();
-    // A real base64url P-256 key is 87 chars; urlBase64ToUint8Array only needs
-    // valid base64, and atob rejects the url alphabet, so use plain base64 here.
-    mockPubGet.mockResolvedValue(vapid("cHVibGljLWtleQ=="));
-    mockChatVapid.mockResolvedValue(vapid("cHVibGljLWtleQ=="));
+    mockPubGet.mockResolvedValue(vapid(KEY_B64));
+    mockChatVapid.mockResolvedValue(vapid(KEY_B64));
     mockPubPost.mockResolvedValue({ data: {} });
     mockChatSubscribe.mockResolvedValue({ data: {} });
     mockChatUnsubscribe.mockResolvedValue({ data: {} });
@@ -148,11 +169,12 @@ describe("enablePush", () => {
         expect(mockChatVapid).not.toHaveBeenCalled();
     });
 
-    it("fails when the bell backend refuses a non-admin", async () => {
-        // A seller has no other channel, so this must not be reported as on.
+    it("blames the server, not the browser, when the bell backend refuses a non-admin", async () => {
+        // The browser subscribed fine; only the registry rejected it. Reporting
+        // "unsupported" here sent the user chasing the wrong thing.
         mockPubPost.mockRejectedValue(new Error("500"));
 
-        await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "unsupported" });
+        await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "server" });
     });
 
     it("hands the one subscription to both backends for an administrator", async () => {
@@ -177,7 +199,7 @@ describe("enablePush", () => {
         mockChatSubscribe.mockRejectedValue(new Error("500"));
 
         await expect(push.enablePush({ includeChat: true }))
-            .resolves.toEqual({ ok: false, reason: "unsupported" });
+            .resolves.toEqual({ ok: false, reason: "server" });
     });
 
     it("falls back to the chat key for an administrator when only chat-app is configured", async () => {
@@ -200,9 +222,49 @@ describe("enablePush", () => {
         warn.mockRestore();
     });
 
-    it("reports unsupported when subscribing itself throws", async () => {
+    it("reports blocked when subscribing itself throws", async () => {
         installBrowser({ subscribeError: new Error("NotAllowedError") });
-        await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "unsupported" });
+        await expect(push.enablePush()).resolves.toEqual({ ok: false, reason: "blocked" });
+    });
+
+    it("waits for an active worker instead of failing on a fresh registration", async () => {
+        // Right after a rename the new script is installed but not yet active,
+        // and subscribe() rejects with InvalidStateError while that is true.
+        installBrowser({ active: null });
+
+        await expect(push.enablePush()).resolves.toEqual({ ok: true, partial: false });
+        expect(mockSubscribe).toHaveBeenCalled();
+    });
+
+    it("reuses an existing subscription and re-posts it to the backends", async () => {
+        // Re-posting repairs a server row that was never written (backend not
+        // deployed, or the table reset) without disturbing the browser.
+        const unsubscribe = jest.fn();
+        mockGetSubscription.mockResolvedValue({
+            toJSON: () => SUBSCRIPTION,
+            options: { applicationServerKey: keyBuffer(KEY_B64) },
+            unsubscribe,
+        });
+
+        await expect(push.enablePush()).resolves.toEqual({ ok: true, partial: false });
+        expect(mockSubscribe).not.toHaveBeenCalled();
+        expect(unsubscribe).not.toHaveBeenCalled();
+        expect(mockPubPost).toHaveBeenCalledWith("/api/v1/seller/push/subscribe", SUBSCRIPTION);
+    });
+
+    it("replaces a subscription that was created with a different VAPID key", async () => {
+        // subscribe() refuses to overwrite it (InvalidStateError), so a rotated
+        // key pair would otherwise brick push for this browser forever.
+        const unsubscribe = jest.fn().mockResolvedValue(undefined);
+        mockGetSubscription.mockResolvedValue({
+            toJSON: () => SUBSCRIPTION,
+            options: { applicationServerKey: new Uint8Array(10).fill(7).buffer },
+            unsubscribe,
+        });
+
+        await expect(push.enablePush()).resolves.toEqual({ ok: true, partial: false });
+        expect(unsubscribe).toHaveBeenCalled();
+        expect(mockSubscribe).toHaveBeenCalled();
     });
 });
 

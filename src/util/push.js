@@ -88,6 +88,33 @@ const getRegistration = async () => {
 
 export const registerPushServiceWorker = getRegistration;
 
+/**
+ * A registration that is safe to subscribe on.
+ *
+ * {@code pushManager.subscribe()} rejects with InvalidStateError while the
+ * worker is still installing - which is exactly the state right after the
+ * chat-sw.js -> push-sw.js rename, when the new script has been fetched but has
+ * not activated yet. Calling register() and subscribing immediately therefore
+ * fails on a browser that is perfectly capable of push, and the failure reads
+ * like "unsupported". {@code navigator.serviceWorker.ready} settles once an
+ * active worker exists; the timeout only stops a wedged worker from hanging the
+ * toggle, and leaves subscribe() to report the real error.
+ */
+const getActiveRegistration = async () => {
+  const registration = await getRegistration();
+  if (!registration || registration.active) {
+    return registration;
+  }
+  const ready = navigator.serviceWorker.ready
+    ? navigator.serviceWorker.ready.catch(() => null)
+    : Promise.resolve(null);
+  const settled = await Promise.race([
+    ready,
+    new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
+  ]);
+  return settled || registration;
+};
+
 /** "subscribed" | "denied" | "unsupported" | "idle" */
 export const getPushState = async () => {
   if (!isPushSupported()) {
@@ -136,6 +163,41 @@ const resolveVapidKey = async ({ includeChat }) => {
   return notificationKey || chatKey;
 };
 
+/** The subscription this browser already holds, if any. */
+const currentSubscription = async (registration) => {
+  try {
+    return await registration.pushManager.getSubscription();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Whether an existing subscription was created with this key.
+ *
+ * A browser keeps one subscription per registration, tied to the key it was
+ * created with. Re-subscribing with a different key does not replace it - it
+ * rejects with InvalidStateError - so a rotated VAPID pair silently bricks push
+ * for every browser that had already enabled it. When the browser does not
+ * expose the key, the existing subscription is kept rather than guessed away.
+ */
+const signedWithSameKey = (subscription, applicationServerKey) => {
+  const existing = subscription.options && subscription.options.applicationServerKey;
+  if (!existing) {
+    return true;
+  }
+  const current = new Uint8Array(existing);
+  if (current.length !== applicationServerKey.length) {
+    return false;
+  }
+  for (let i = 0; i < current.length; i += 1) {
+    if (current[i] !== applicationServerKey[i]) {
+      return false;
+    }
+  }
+  return true;
+};
+
 /**
  * Asks for permission, subscribes the browser and hands the subscription to the
  * backends that should hear about it. Returns a reason string when push could
@@ -165,30 +227,62 @@ export const enablePush = async ({ includeChat = false } = {}) => {
     return { ok: false, reason: "denied" };
   }
 
-  const registration = await getRegistration();
+  const registration = await getActiveRegistration();
   if (!registration) {
     return { ok: false, reason: "unsupported" };
   }
-  try {
-    const subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(key),
-    });
-    const json = subscription.toJSON();
-    // Each backend is independent: one being down or unconfigured must not
-    // switch off the channel the other one provides.
-    const registrations = includeChat
-      ? [registerNotificationPush(json), registerChatPush(json)]
-      : [registerNotificationPush(json)];
-    const results = await Promise.allSettled(registrations);
-    if (!results.some((result) => result.status === "fulfilled")) {
-      return { ok: false, reason: "unsupported" };
-    }
-    return { ok: true, partial: results.some((result) => result.status === "rejected") };
-  } catch (error) {
-    console.warn("Push subscription failed", error);
-    return { ok: false, reason: "unsupported" };
+
+  const applicationServerKey = urlBase64ToUint8Array(key);
+  let subscription = await currentSubscription(registration);
+  if (subscription && !signedWithSameKey(subscription, applicationServerKey)) {
+    // The stored subscription was created with a different VAPID pair, so this
+    // server could never sign for it - and subscribe() refuses to replace it,
+    // rejecting with InvalidStateError, which is indistinguishable from "this
+    // browser cannot do push". Drop it and mint a fresh one.
+    await subscription.unsubscribe().catch(() => { });
+    subscription = null;
   }
+  if (!subscription) {
+    try {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey,
+      });
+    } catch (error) {
+      // Permission is granted and PushManager exists, so this is the browser
+      // refusing: a private window, a permission reset mid-flight, or a push
+      // service the profile cannot reach. Not the same thing as "unsupported",
+      // and saying so was actively misleading.
+      console.warn("The browser refused the push subscription", error);
+      return { ok: false, reason: "blocked" };
+    }
+  } else {
+    // Reusing an existing subscription still re-posts it to the backends, which
+    // is what repairs a row lost with the database or never written because the
+    // backend was not deployed at the time.
+    console.info("Reusing the existing push subscription");
+  }
+
+  const json = subscription.toJSON();
+  // Each backend is independent: one being down or unconfigured must not
+  // switch off the channel the other one provides.
+  const registrations = includeChat
+    ? [registerNotificationPush(json), registerChatPush(json)]
+    : [registerNotificationPush(json)];
+  const results = await Promise.allSettled(registrations);
+  const accepted = results.filter((result) => result.status === "fulfilled").length;
+  if (accepted === 0) {
+    // The browser did its half - it has a subscription and handed it over. A
+    // zero here means the server side refused or was never deployed, which used
+    // to surface as "this browser does not support notifications".
+    console.warn("No backend accepted the push subscription", results.map(
+      (result) => (result.status === "fulfilled"
+        ? "ok"
+        : result.reason?.response?.status ?? result.reason?.message ?? "rejected"),
+    ));
+    return { ok: false, reason: "server" };
+  }
+  return { ok: true, partial: accepted < registrations.length };
 };
 
 export const disablePush = async () => {

@@ -17,6 +17,7 @@ import {
 import { useTranslation } from "react-i18next";
 import dayjs from "dayjs";
 import { pubApi } from "../api";
+import SectionToggleHeader from "./SectionToggleHeader";
 
 const HISTORY_PATH = "/api/v1/bookings/history";
 const PAGE_SIZE = 30;
@@ -98,25 +99,23 @@ const BookingHistory = () => {
 
     return (
         <Box>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: open ? 1.5 : 0 }} flexWrap="wrap" useFlexGap>
-                <Button
-                    size="small"
-                    variant="outlined"
-                    onClick={toggleOpen}
-                    aria-expanded={open}
-                    sx={{ minWidth: 0, px: 1.5 }}
-                >
-                    {open ? t("booking.collapse") : t("booking.expand")}
-                </Button>
-                <Typography variant="subtitle1" fontWeight={600}>
-                    {t("booking.historyTitle")}
-                </Typography>
-                {open && data && (
-                    <Typography variant="caption" color="text.secondary" sx={{ ml: { sm: "auto" } }}>
-                        {t("booking.recordTotal", { count: data.total })}
-                    </Typography>
-                )}
-            </Stack>
+            {/* The section title is the control: the filled bar is the whole
+                tappable row, the chevron flips when the table opens, and the
+                record total rides on the right as meta. */}
+            <SectionToggleHeader
+                title={t("booking.historyTitle")}
+                open={open}
+                onToggle={toggleOpen}
+                meta={open && data ? t("booking.recordTotal", { count: data.total }) : null}
+                sx={{
+                    bgcolor: "blueGrey.50",
+                    borderRadius: 3,
+                    px: 2,
+                    py: 1,
+                    mb: open ? 1.5 : 0,
+                    "&:hover": { bgcolor: "blueGrey.100" },
+                }}
+            />
 
             {open && (
                 <Stack spacing={1.5}>

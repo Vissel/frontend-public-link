@@ -294,7 +294,16 @@ describe("PublinkPage order placement", () => {
 });
 
 describe("PublinkPage header product picture", () => {
-    it("shows the first product picture in the header", async () => {
+    // Decorative cover: it must never carry the product name as alt text, or a
+    // failed image would render that name as stray text beside the status chips.
+    // A decorative image has role "presentation", so RTL cannot reach it by role
+    // or label; this single lookup is the one place that needs the container.
+    /* eslint-disable testing-library/no-node-access, testing-library/no-container */
+    const headerPicture = (container) =>
+        container.querySelector('img[src="data:image/png;base64,AAA"]');
+    /* eslint-enable testing-library/no-node-access, testing-library/no-container */
+
+    it("shows the first product picture in the header without naming it", async () => {
         stubApi(saleSpace({
             listProduct: [
                 {
@@ -308,16 +317,18 @@ describe("PublinkPage header product picture", () => {
                 },
             ],
         }));
-        renderPage();
+        const { container } = renderPage();
 
-        expect(await screen.findByAltText("Cha bo Hue")).toBeInTheDocument();
+        await waitFor(() => expect(headerPicture(container)).not.toBeNull());
+        expect(headerPicture(container).getAttribute("alt")).toBe("");
+        expect(screen.queryByAltText("Cha bo Hue")).not.toBeInTheDocument();
     });
 
     it("renders no header picture when the product has none", async () => {
         stubApi(saleSpace());
-        renderPage();
+        const { container } = renderPage();
 
         expect(await screen.findByText("Cha bo Hue")).toBeInTheDocument();
-        expect(screen.queryByAltText("Cha bo Hue")).toBeNull();
+        expect(headerPicture(container)).toBeNull();
     });
 });

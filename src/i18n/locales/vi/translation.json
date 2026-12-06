@@ -665,7 +665,7 @@
         "planConvertedLost": "Không thu thêm phí vì gói mới không đắt hơn. Phần chênh lệch {{amount}} VND không được hoàn lại."
     },
     "publink": {
-        "saleSpace": "Không gian bán hàng",
+        "saleSpace": "Môi trường của",
         "sellerView": "Chế độ người bán — quản lý đơn hàng và sản phẩm.",
         "buyerView": "Xem sản phẩm và đặt hàng.",
         "exportExcel": "Xuất Excel",

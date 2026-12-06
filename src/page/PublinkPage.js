@@ -528,7 +528,12 @@ const PublinkPage = () => {
                                 <Box
                                     component="img"
                                     src={getProductMediaSrc(firstProductPic)}
-                                    alt={saleSpace.listProduct[0].productName || "product"}
+                                    // Decorative: the product name already heads this
+                                    // card (and repeats on the product list below), so
+                                    // the cover must not carry it as alt text - a broken
+                                    // or undecodable data URI would otherwise paint that
+                                    // name as loose text over the status chips.
+                                    alt=""
                                     sx={{
                                         position: "absolute",
                                         inset: 0,

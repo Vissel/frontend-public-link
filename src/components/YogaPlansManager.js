@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
+  Autocomplete,
   Button,
   Chip,
   Dialog,
@@ -24,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import { displayDate } from "../util/yoga";
 
 const SELLER = "/api/v1/yoga/seller";
+const SEARCH_SIZE = 20;
 
 const formatVND = (value) => {
   const num = Number(value);
@@ -38,9 +40,13 @@ const usedOf = (plan) => (plan?.quotaType === QUOTA_BOOKINGS ? plan.usedBookings
 
 /**
  * Seller yoga payment plans. Pick one of the seller's yoga environments, then
- * create / top up / deactivate the buyer plans linked to it. Creating a plan
- * provisions the buyer account and returns the single-use setup link, which
- * is shown copyable here and also emailed when the buyer has an address.
+ * create / top up / deactivate the buyer plans linked to it.
+ *
+ * Creating a plan no longer silently provisions a throwaway account. The buyer
+ * box searches the account directory (four role/field groups, first non-empty
+ * wins) and the seller picks the real person; only when nothing matches may
+ * they explicitly confirm creating a new account, which then runs the old
+ * provisioning + single-use setup-link flow.
  */
 const YogaPlansManager = () => {
   const { t } = useTranslation();
@@ -55,10 +61,23 @@ const YogaPlansManager = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
-  // Fresh setup link handed back by plan/create. Email and in-app delivery
-  // are best-effort (buyer email, broker and SMTP must all be up), so the
-  // link is always shown copyable as the reliable hand-off.
+  // Fresh setup link handed back by plan/create (NEW only). Email and in-app
+  // delivery are best-effort, so the link is always shown copyable.
   const [linkDialog, setLinkDialog] = useState(null);
+
+  // Buyer account picker state (create mode only).
+  const [query, setQuery] = useState("");
+  const [accounts, setAccounts] = useState([]);
+  const [searchState, setSearchState] = useState("idle"); // idle | loading | done | error
+  const [searchError, setSearchError] = useState("");
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const [newConsent, setNewConsent] = useState(false);
+  const [composing, setComposing] = useState(false);
+
+  const debounceRef = useRef(null);
+  const seqRef = useRef(0);
 
   useEffect(() => {
     pubApi
@@ -96,7 +115,105 @@ const YogaPlansManager = () => {
     loadPlans();
   }, [loadPlans]);
 
+  // Clear any pending debounce / in-flight search when the dialog closes or the
+  // component unmounts, so a late response can never repopulate a closed picker.
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      seqRef.current += 1;
+    };
+  }, []);
+
+  const resetPicker = useCallback(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    seqRef.current += 1;
+    setQuery("");
+    setAccounts([]);
+    setSearchState("idle");
+    setSearchError("");
+    setTotal(0);
+    setPage(0);
+    setSelected(null);
+    setNewConsent(false);
+    setComposing(false);
+  }, []);
+
+  const runSearch = useCallback(
+    (q, targetPage, append) => {
+      const seq = ++seqRef.current;
+      setSearchState("loading");
+      setSearchError("");
+      pubApi
+        .get(`${SELLER}/plan/accounts`, {
+          params: { token, query: q, page: targetPage, size: SEARCH_SIZE },
+        })
+        .then((res) => {
+          if (seq !== seqRef.current) return; // a newer search won
+          const data = res.data || {};
+          const rows = data.accounts || [];
+          setAccounts((prev) => (append ? [...prev, ...rows] : rows));
+          setTotal(data.total || 0);
+          setPage(targetPage);
+          setSearchState("done");
+        })
+        .catch((err) => {
+          if (seq !== seqRef.current) return;
+          console.error("Search accounts failed", err);
+          setSearchState("error");
+          setSearchError(err?.response?.data?.errorMessage || t("yogaPlans.search.failed"));
+        });
+    },
+    [token, t]
+  );
+
+  const scheduleSearch = useCallback(
+    (rawValue) => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      const q = (rawValue || "").trim();
+      if (!q) {
+        seqRef.current += 1; // invalidate any in-flight request
+        setAccounts([]);
+        setSearchState("idle");
+        setTotal(0);
+        return;
+      }
+      debounceRef.current = setTimeout(() => runSearch(q, 0, false), 400);
+    },
+    [runSearch]
+  );
+
+  // Genuine typing invalidates the selection and re-debounces. MUI also fires
+  // onInputChange on select, blur and clear; on blur it hands back the SELECTED
+  // option's label, and treating that as typing would re-search for the literal
+  // label ("Name — user") and wrongly report "no match" right after a valid
+  // pick. So ignore the programmatic reset/select/blur events, not real input.
+  const handleInputChange = (event, value, reason) => {
+    if (reason === "reset" || reason === "selectOption" || reason === "blur") return;
+    setQuery(value);
+    setSelected(null);
+    setNewConsent(false);
+    if (!composing) scheduleSearch(value);
+  };
+
+  const handleCompositionEnd = (event) => {
+    setComposing(false);
+    scheduleSearch(event.target.value);
+  };
+
+  const handleLoadMore = () => {
+    const q = query.trim();
+    if (!q) return;
+    runSearch(q, page + 1, true);
+  };
+
+  const roleLabel = (roles) => {
+    const list = roles || [];
+    if (list.some((r) => String(r).toUpperCase() === "SELLER")) return t("adminHome.createUser.roleSeller");
+    return t("adminHome.createUser.roleBuyer");
+  };
+
   const openCreate = () => {
+    resetPicker();
     setDraft({
       sellerPlanCode: "",
       buyerName: "",
@@ -110,6 +227,7 @@ const YogaPlansManager = () => {
   };
 
   const openEdit = (plan) => {
+    resetPicker();
     setDraft({
       sellerPlanCode: plan.sellerPlanCode,
       buyerName: plan.buyerName,
@@ -123,39 +241,66 @@ const YogaPlansManager = () => {
     setDialogOpen(true);
   };
 
+  const isCreate = Boolean(draft) && !draft.sellerPlanCode;
+  const noMatches = searchState === "done" && accounts.length === 0 && query.trim().length > 0;
+  const canSave = isCreate
+    ? !saving && searchState !== "loading" && (Boolean(selected) || (noMatches && newConsent))
+    : !saving;
+
+  const handleCloseDialog = () => {
+    if (saving) return;
+    resetPicker();
+    setDialogOpen(false);
+  };
+
   const handleSave = async () => {
-    if (!draft.buyerName.trim()) {
-      setError(t("yogaPlans.errors.buyerRequired"));
-      return;
-    }
     setSaving(true);
     setError("");
     try {
-      const isCreate = !draft.sellerPlanCode;
-      const payload = {
-        token,
-        buyerName: draft.buyerName.trim(),
-        buyerEmail: draft.buyerEmail.trim(),
-        totalDays: Number(draft.totalDays),
-        quotaType: draft.quotaType || QUOTA_DAYS,
-        amountVnd: Number(draft.amountVnd || 0),
-      };
       if (isCreate) {
+        let account;
+        if (selected) {
+          account = { mode: "EXISTING", userId: selected.userId, username: selected.username };
+        } else if (noMatches && newConsent) {
+          account = { mode: "NEW", fullName: query.trim() };
+        } else {
+          setError(t("yogaPlans.errors.selectTarget"));
+          setSaving(false);
+          return;
+        }
+        const payload = {
+          token,
+          account,
+          buyerEmail: draft.buyerEmail.trim(),
+          totalDays: Number(draft.totalDays),
+          quotaType: draft.quotaType || QUOTA_DAYS,
+          amountVnd: Number(draft.amountVnd || 0),
+        };
         const res = await pubApi.post(`${SELLER}/plan/create`, payload);
         const link = res.data?.data?.setupLink;
         if (link) {
-          setLinkDialog({ link, buyer: draft.buyerName.trim() });
+          // NEW account: keep the copyable one-time link dialog open.
+          setLinkDialog({ link, buyer: account.fullName || "" });
+          setNotice(t("yogaPlans.success.createdWithLink"));
+        } else {
+          // EXISTING account: no link to hand off, close and refresh the table.
+          setNotice(t("yogaPlans.success.createdExisting"));
         }
-        setNotice(link ? t("yogaPlans.success.createdWithLink") : t("yogaPlans.success.created"));
+        resetPicker();
+        setDialogOpen(false);
       } else {
         await pubApi.post(`${SELLER}/plan/update`, {
-          ...payload,
+          token,
           sellerPlanCode: draft.sellerPlanCode,
+          buyerEmail: draft.buyerEmail.trim(),
+          totalDays: Number(draft.totalDays),
+          quotaType: draft.quotaType || QUOTA_DAYS,
+          amountVnd: Number(draft.amountVnd || 0),
           state: draft.state,
         });
         setNotice(t("yogaPlans.success.updated"));
+        setDialogOpen(false);
       }
-      setDialogOpen(false);
       await loadPlans();
     } catch (err) {
       console.error("Save plan failed", err);
@@ -175,6 +320,13 @@ const YogaPlansManager = () => {
       navigator.clipboard.writeText(text).then(mark).catch(() => { });
     }
   };
+
+  const searchHelper = (() => {
+    if (searchState === "loading") return t("common.loading");
+    if (searchState === "error") return searchError;
+    if (noMatches) return t("yogaPlans.search.none");
+    return "";
+  })();
 
   if (envs.length === 0) {
     return (
@@ -299,25 +451,114 @@ const YogaPlansManager = () => {
         </Table>
       </TableContainer>
 
-      <Dialog open={dialogOpen} onClose={saving ? undefined : () => setDialogOpen(false)} maxWidth="xs" fullWidth>
+      <Dialog open={dialogOpen} onClose={saving ? undefined : handleCloseDialog} maxWidth="xs" fullWidth>
         <DialogTitle>
           {draft?.sellerPlanCode ? t("yogaPlans.editTitle") : t("yogaPlans.createTitle")}
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
-            <TextField
-              label={t("yogaPlans.buyer")}
-              value={draft?.buyerName || ""}
-              onChange={(e) => setDraft((p) => ({ ...p, buyerName: e.target.value }))}
-              disabled={Boolean(draft?.sellerPlanCode)}
-              fullWidth
-              required
-            />
+            {isCreate ? (
+              <>
+                <Autocomplete
+                  options={accounts}
+                  getOptionKey={(o) => o.userId}
+                  isOptionEqualToValue={(o, v) => o.userId === v.userId}
+                  getOptionLabel={(o) => (typeof o === "string" ? o : `${o.fullName || o.username} — ${o.username}`)}
+                  value={selected}
+                  onChange={(e, val) => {
+                    if (val) {
+                      setSelected(val);
+                      setNewConsent(false);
+                    }
+                  }}
+                  inputValue={query}
+                  onInputChange={handleInputChange}
+                  freeSolo={false}
+                  filterOptions={(x) => x}
+                  getOptionDisabled={(o) => !o.active}
+                  loading={searchState === "loading"}
+                  disabled={saving}
+                  fullWidth
+                  componentsProps={{
+                    paper: { sx: { maxWidth: "calc(100vw - 24px)" } },
+                    listbox: {
+                      sx: {
+                        maxHeight: "min(320px, calc(var(--vvh, 100dvh) - 200px))",
+                        overscrollBehavior: "contain",
+                      },
+                    },
+                  }}
+                  renderOption={(props, option) => (
+                    <li {...props}>
+                      <Stack sx={{ py: 0.25 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {option.fullName || option.username}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {option.username} · {roleLabel(option.roles)}
+                          {!option.active ? ` · ${t("yogaPlans.search.inactive")}` : ""}
+                        </Typography>
+                      </Stack>
+                    </li>
+                  )}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label={t("yogaPlans.buyer")}
+                      error={searchState === "error"}
+                      helperText={searchHelper}
+                      inputProps={{
+                        ...params.inputProps,
+                        autoComplete: "off",
+                        autoCorrect: "off",
+                        spellCheck: false,
+                        onCompositionStart: () => setComposing(true),
+                        onCompositionEnd: handleCompositionEnd,
+                      }}
+                      slotProps={{ htmlInput: { ...params.inputProps, enterKeyHint: "search" } }}
+                    />
+                  )}
+                />
+                {accounts.length > 0 && searchState === "done" && accounts.length < total && (
+                  <Button size="small" variant="text" onClick={handleLoadMore} disabled={saving}>
+                    {t("yogaPlans.search.loadMore")}
+                  </Button>
+                )}
+                {noMatches && (
+                  <Alert severity="warning">
+                    <Stack spacing={1}>
+                      <Typography variant="body2">{t("yogaPlans.search.noAccount")}</Typography>
+                      <Button
+                        size="small"
+                        variant={newConsent ? "contained" : "outlined"}
+                        onClick={() => setNewConsent((v) => !v)}
+                        disabled={saving}
+                      >
+                        {t("yogaPlans.search.createNew")}
+                      </Button>
+                      {newConsent && (
+                        <Typography variant="caption" color="text.secondary">
+                          {t("yogaPlans.search.createNewHint", { name: query.trim() })}
+                        </Typography>
+                      )}
+                    </Stack>
+                  </Alert>
+                )}
+              </>
+            ) : (
+              <TextField
+                label={t("yogaPlans.buyer")}
+                value={draft?.buyerName || ""}
+                fullWidth
+                disabled
+              />
+            )}
             <TextField
               label={t("yogaPlans.email")}
               value={draft?.buyerEmail || ""}
               onChange={(e) => setDraft((p) => ({ ...p, buyerEmail: e.target.value }))}
               fullWidth
+              helperText={t("yogaPlans.emailHint")}
             />
             <TextField
               select
@@ -364,15 +605,16 @@ const YogaPlansManager = () => {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDialogOpen(false)} disabled={saving}>{t("common.cancel")}</Button>
-          <Button onClick={handleSave} variant="contained" disabled={saving}>
+          <Button onClick={handleCloseDialog} disabled={saving}>{t("common.cancel")}</Button>
+          <Button onClick={handleSave} variant="contained" disabled={!canSave}>
             {saving ? t("common.saving") : t("common.save")}
           </Button>
         </DialogActions>
       </Dialog>
 
-      {/* Fresh setup link for the seller to forward. The dialog intentionally
-          stays open after copying: the link is a one-time secret. */}
+      {/* Fresh setup link for the seller to forward (NEW accounts only). The
+          dialog intentionally stays open after copying: the link is a one-time
+          secret. */}
       <Dialog open={Boolean(linkDialog)} onClose={() => setLinkDialog(null)} maxWidth="sm" fullWidth>
         <DialogTitle>{t("yogaPlans.linkTitle")}</DialogTitle>
         <DialogContent>

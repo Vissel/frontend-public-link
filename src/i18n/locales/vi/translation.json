@@ -1314,7 +1314,7 @@
         "transferTitle": "Tài khoản chuyển khoản của tôi",
         "transferDesc": "Người mua có thể chuyển vào các tài khoản này.",
         "yogaPlansTitle": "Gói thanh toán Yoga",
-        "yogaPlansDesc": "Khai báo mỗi người mua đã trả bao nhiêu (số ngày ánh xạ tới số tiền VND) trên trang Yoga của bạn. Tạo gói sẽ lập tài khoản và liên kết mật khẩu cho người mua.",
+        "yogaPlansDesc": "Khai báo mỗi người mua đã trả bao nhiêu (số ngày ánh xạ tới số tiền VND) trên trang Yoga của bạn. Tìm và chọn tài khoản hiện có của người mua; chỉ khi không có tài khoản nào khớp bạn mới tạo tài khoản mới và gửi liên kết mật khẩu.",
         "errors": {
             "load": "Không tải được gói thanh toán của bạn.",
             "save": "Không lưu được thông tin tài khoản.",
@@ -1646,6 +1646,7 @@
         "buyer": "Người mua",
         "username": "Tên đăng nhập",
         "email": "Email",
+        "emailHint": "Tùy chọn. Chỉ dùng để gửi liên kết đặt mật khẩu khi tạo tài khoản mới.",
         "days": "Số ngày",
         "amount": "Số tiền (VND)",
         "password": "Mật khẩu",
@@ -1674,10 +1675,21 @@
             "loadEnvs": "Không tải được trang Yoga của bạn.",
             "load": "Không tải được gói.",
             "save": "Không lưu được gói.",
-            "buyerRequired": "Tên người mua là bắt buộc."
+            "buyerRequired": "Tên người mua là bắt buộc.",
+            "selectTarget": "Hãy chọn tài khoản hiện có, hoặc xác nhận tạo tài khoản mới."
+        },
+        "search": {
+            "failed": "Tìm kiếm tài khoản thất bại. Hãy thử lại.",
+            "none": "Không tìm thấy tài khoản phù hợp.",
+            "inactive": "Ngưng hoạt động",
+            "loadMore": "Tải thêm",
+            "noAccount": "Không có tài khoản nào khớp tên này.",
+            "createNew": "Tạo tài khoản mới",
+            "createNewHint": "Khi lưu, một tài khoản người mua mới cho {{name}} sẽ được tạo và cấp liên kết đặt mật khẩu dùng một lần."
         },
         "success": {
             "created": "Đã tạo gói và lập tài khoản người mua.",
+            "createdExisting": "Đã tạo gói cho tài khoản đã chọn.",
             "createdWithLink": "Đã tạo gói. Liên kết đặt mật khẩu đã được gửi / sẵn sàng để sao chép.",
             "updated": "Đã cập nhật gói."
         }

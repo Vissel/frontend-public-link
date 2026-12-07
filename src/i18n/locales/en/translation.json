@@ -1314,7 +1314,7 @@
         "transferTitle": "My transfer accounts",
         "transferDesc": "Buyers can use these accounts when paying for your orders.",
         "yogaPlansTitle": "Yoga payment plans",
-        "yogaPlansDesc": "Define what each buyer paid for (days mapped to a VND amount) on your yoga pages. Creating a plan sets up the buyer's account and password link.",
+        "yogaPlansDesc": "Define what each buyer paid for (days mapped to a VND amount) on your yoga pages. Search for the buyer's existing account and select it; only when no account matches can you create a new one and send a password link.",
         "errors": {
             "load": "Failed to load your payment plans.",
             "save": "Failed to save your profile.",
@@ -1646,6 +1646,7 @@
         "buyer": "Buyer",
         "username": "Username",
         "email": "Email",
+        "emailHint": "Optional. Only used to send the setup link when a new account is created.",
         "days": "Days",
         "amount": "Amount (VND)",
         "password": "Password",
@@ -1674,10 +1675,21 @@
             "loadEnvs": "Failed to load your yoga pages.",
             "load": "Failed to load plans.",
             "save": "Failed to save the plan.",
-            "buyerRequired": "Buyer name is required."
+            "buyerRequired": "Buyer name is required.",
+            "selectTarget": "Select an existing account, or confirm creating a new one."
+        },
+        "search": {
+            "failed": "The account search failed. Try again.",
+            "none": "No matching account found.",
+            "inactive": "Inactive",
+            "loadMore": "Load more",
+            "noAccount": "No account matches this name.",
+            "createNew": "Create a new account",
+            "createNewHint": "On save a new buyer account for {{name}} is created and a one-time setup link is issued."
         },
         "success": {
             "created": "Plan created and buyer account provisioned.",
+            "createdExisting": "Plan created for the selected account.",
             "createdWithLink": "Plan created. The setup link was emailed / is ready to copy.",
             "updated": "Plan updated."
         }

@@ -219,9 +219,145 @@ describe("YogaPlansManager buyer account picker", () => {
 
         expect(screen.queryByText("No matching account found.")).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Create a new account" })).not.toBeInTheDocument();
+        // the box must show the picked account, not the text that was typed
+        expect(combobox).toHaveValue("micro03 — micro032");
         // no second search ran for the literal label
         const accountSearches = pubApi.get.mock.calls.filter((c) => String(c[0]).includes("/plan/accounts"));
         expect(accountSearches.every((c) => c[1].params.query === "micro03")).toBe(true);
+    });
+
+    it("names the exact username the plan will be bound to", async () => {
+        jest.useFakeTimers();
+        const combobox = await openNewPlan();
+        typeQuery(combobox, "micro02");
+        pubApi.get.mockImplementation((url) => {
+            if (url.endsWith("/plan/accounts")) {
+                return Promise.resolve({
+                    data: {
+                        matchGroup: "SELLER_USERNAME", total: 2,
+                        accounts: [
+                            { userId: "u02", username: "micro02", fullName: "Micro Zero Two", roles: ["SELLER"], active: true },
+                            { userId: "u022", username: "micro022", fullName: "micro02", roles: ["BUYER"], active: true },
+                        ],
+                    },
+                });
+            }
+            return Promise.resolve({ data: [] });
+        });
+        await act(async () => { jest.advanceTimersByTime(400); });
+        jest.useRealTimers();
+
+        fireEvent.mouseDown(combobox);
+        // the account named micro02 is offered first, ahead of the look-alike
+        const options = await screen.findAllByRole("option");
+        expect(options[0]).toHaveTextContent("micro02");
+
+        fireEvent.click(options[0]);
+
+        expect(
+            await screen.findByText(
+                'This plan will be bound to username "micro02". The buyer must sign in with that exact username.'
+            )
+        ).toBeInTheDocument();
+    });
+
+    it("continues a new plan after the buyer's still-valid plan instead of blocking it", async () => {
+        jest.useFakeTimers();
+        mockEnvsAndPlans([datePlan({ buyerUsername: "micro032", buyerName: "micro03" })]);
+        render(<YogaPlansManager />);
+        fireEvent.click(await screen.findByRole("button", { name: "New plan" }));
+        const combobox = screen.getByLabelText("Buyer");
+        typeQuery(combobox, "micro03");
+        pubApi.get.mockImplementation((url) => {
+            if (url.endsWith("/plan/accounts")) {
+                return Promise.resolve({
+                    data: {
+                        matchGroup: "BUYER_NAME", total: 1,
+                        accounts: [{ userId: "u1", username: "micro032", fullName: "micro03", roles: ["BUYER"], active: true }],
+                    },
+                });
+            }
+            return Promise.resolve({ data: [] });
+        });
+        await act(async () => { jest.advanceTimersByTime(400); });
+        jest.useRealTimers();
+
+        fireEvent.mouseDown(combobox);
+        fireEvent.click(await screen.findByRole("option", { name: /micro032/ }));
+
+        // running plan ends 04/12/2026, so the new one starts the next day
+        expect(
+            await screen.findByText("This buyer already has a plan valid until 04/12/2026. The new plan starts on 05/12/2026.")
+        ).toBeInTheDocument();
+        // multiple plans are allowed, so saving stays available
+        expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+
+    it("says the new plan starts today when the buyer's earlier plan expired", async () => {
+        jest.useFakeTimers();
+        mockEnvsAndPlans([datePlan({
+            buyerUsername: "micro032",
+            buyerName: "micro03",
+            usedDays: 7,
+            remainingDays: 0,
+            validUntil: "2026-11-27",
+            expired: true,
+        })]);
+        render(<YogaPlansManager />);
+        fireEvent.click(await screen.findByRole("button", { name: "New plan" }));
+        const combobox = screen.getByLabelText("Buyer");
+        typeQuery(combobox, "micro03");
+        pubApi.get.mockImplementation((url) => {
+            if (url.endsWith("/plan/accounts")) {
+                return Promise.resolve({
+                    data: {
+                        matchGroup: "BUYER_NAME", total: 1,
+                        accounts: [{ userId: "u1", username: "micro032", fullName: "micro03", roles: ["BUYER"], active: true }],
+                    },
+                });
+            }
+            return Promise.resolve({ data: [] });
+        });
+        await act(async () => { jest.advanceTimersByTime(400); });
+        jest.useRealTimers();
+
+        fireEvent.mouseDown(combobox);
+        fireEvent.click(await screen.findByRole("option", { name: /micro032/ }));
+
+        expect(
+            await screen.findByText("This buyer's earlier plan has expired, so the new plan starts today.")
+        ).toBeInTheDocument();
+    });
+
+    it("shows a 409 refusal inside the open dialog instead of behind it", async () => {
+        jest.useFakeTimers();
+        const combobox = await openNewPlan();
+        typeQuery(combobox, "micro03");
+        pubApi.get.mockImplementation((url) => {
+            if (url.endsWith("/plan/accounts")) {
+                return Promise.resolve({
+                    data: {
+                        matchGroup: "BUYER_NAME", total: 1,
+                        accounts: [{ userId: "u1", username: "micro032", fullName: "micro03", roles: ["BUYER"], active: true }],
+                    },
+                });
+            }
+            return Promise.resolve({ data: [] });
+        });
+        await act(async () => { jest.advanceTimersByTime(400); });
+        jest.useRealTimers();
+
+        fireEvent.mouseDown(combobox);
+        fireEvent.click(await screen.findByText(/micro032/));
+
+        pubApi.post.mockRejectedValue({ response: { status: 409 } });
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+        expect(
+            await screen.findByText("This plan conflicts with the current data. Refresh the list and try again.")
+        ).toBeInTheDocument();
+        // dialog stays open so the seller can correct the input
+        expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
     });
 
     it("treats a failed search as an error, never as grounds to create an account", async () => {

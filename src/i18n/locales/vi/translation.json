@@ -24,6 +24,7 @@
         "delete": "Xóa",
         "done": "Xong",
         "edit": "Sửa",
+        "manage": "Quản lý",
         "submitting": "Đang gửi…",
         "expand": "Mở rộng",
         "collapse": "Thu gọn"
@@ -37,6 +38,7 @@
         "register": "Đăng ký",
         "setup": "Cài đặt",
         "morePlan": "Gói bán hàng",
+        "manage": "Quản lý",
         "news": "Tin tức",
         "userManagement": "QL Người dùng",
         "chat": "Chat",
@@ -228,6 +230,18 @@
         "freeUsed": "Đã dùng gói miễn phí",
         "freeAutoNote": "Kích hoạt ngay khi chọn, không cần chuyển khoản ngân hàng.",
         "freeUsedNote": "Mỗi tài khoản chỉ được một gói miễn phí và bạn đã dùng hết. Ở đây chỉ mua được gói có phí. Hãy liên hệ quản trị viên nếu bạn cho rằng đây là nhầm lẫn."
+    },
+    "manage": {
+        "title": "Quản lý",
+        "titleProduct": "Quản lý {{name}}",
+        "titleYoga": "Quản lý Yoga",
+        "titleBadminton": "Quản lý sân cầu",
+        "subtitle": "Danh sách môi trường bán, gói thanh toán Yoga, lịch sử đặt chỗ và các gói của bạn ở cùng một nơi.",
+        "linkGroupTitle": "Links của tôi",
+        "bookingGroupTitle": "Đặt chỗ của tôi",
+        "yogaPlansTitle": "Gói Yoga",
+        "yogaPlansDesc": "Khai báo mỗi người mua đã trả bao nhiêu (số ngày ánh xạ tới số tiền VND) trên trang Yoga của bạn. Tìm và chọn tài khoản hiện có của người mua; chỉ khi không có tài khoản nào khớp bạn mới tạo tài khoản mới và gửi liên kết mật khẩu.",
+        "bookingPlanTitle": "Gói đã mua"
     },
     "morePlan": {
         "title": "Gói bán hàng",
@@ -635,7 +649,7 @@
             "QUOTA_EXHAUSTED": "Bạn đã dùng hết liên kết sản phẩm của gói. Hãy mua gói mới để tạo thêm.",
             "fallback": "Bạn chưa có gói thanh toán nào đang dùng được. Hãy chọn một gói để tiếp tục."
         },
-        "saleEnvironments": "Môi trường bán hàng",
+        "saleEnvironments": "Danh sách link",
         "saleEnvironmentsDesc": "Môi trường bán hàng hiện tại và trước đây của bạn.",
         "searchByProduct": "Tìm kiếm theo tên sản phẩm",
         "exportAll": "Xuất tất cả",
@@ -1283,6 +1297,7 @@
         "menuLabel": "Tài khoản của tôi",
         "accountTitle": "Thông tin tài khoản",
         "accountDesc": "Tên hiển thị là thông tin người khác nhìn thấy. Email dùng để nhận liên kết đặt mật khẩu và không đổi được sau khi đã cài.",
+        "accountCollapsedHint": "Mở mục này để xem và sửa thông tin tài khoản.",
         "username": "Tên đăng nhập",
         "fullName": "Họ và tên",
         "email": "Email",
@@ -1313,8 +1328,6 @@
         "remaining": "Còn lại",
         "transferTitle": "Tài khoản chuyển khoản của tôi",
         "transferDesc": "Người mua có thể chuyển vào các tài khoản này.",
-        "yogaPlansTitle": "Gói thanh toán Yoga",
-        "yogaPlansDesc": "Khai báo mỗi người mua đã trả bao nhiêu (số ngày ánh xạ tới số tiền VND) trên trang Yoga của bạn. Tìm và chọn tài khoản hiện có của người mua; chỉ khi không có tài khoản nào khớp bạn mới tạo tài khoản mới và gửi liên kết mật khẩu.",
         "errors": {
             "load": "Không tải được gói thanh toán của bạn.",
             "save": "Không lưu được thông tin tài khoản.",
@@ -1558,6 +1571,7 @@
         "buyerName": "Tên của bạn",
         "paymentMode": "Thanh toán",
         "payWithPlan": "Dùng gói thanh toán",
+        "packagePaymentHint": "Đặt chỗ sẽ sử dụng gói đã thanh toán nếu gói còn hiệu lực cho buổi học này. Không cần chuyển khoản thêm.",
         "payAsYouGo": "Trả từng buổi",
         "booking": "Đang đặt...",
         "planBanner": "Gói của bạn: còn {{remaining}}/{{total}} ngày, hạn đến {{date}}.",
@@ -1626,6 +1640,7 @@
             "classSaved": "Đã lưu lớp.",
             "classDeleted": "Đã xóa lớp.",
             "booked": "Đã giữ chỗ.",
+            "bookedWithPlan": "Đã thanh toán đặt chỗ bằng gói học. Không cần chuyển khoản thêm.",
             "cancelled": "Đã hủy đặt chỗ.",
             "paid": "Đã xác nhận thanh toán. Cảm ơn bạn!",
             "unpaid": "Đã lưu đặt chỗ với trạng thái chưa thanh toán."
@@ -1676,7 +1691,9 @@
             "load": "Không tải được gói.",
             "save": "Không lưu được gói.",
             "buyerRequired": "Tên người mua là bắt buộc.",
-            "selectTarget": "Hãy chọn tài khoản hiện có, hoặc xác nhận tạo tài khoản mới."
+            "selectTarget": "Hãy chọn tài khoản hiện có, hoặc xác nhận tạo tài khoản mới.",
+            "conflict": "Gói này xung đột với dữ liệu hiện tại. Hãy tải lại danh sách rồi thử lại.",
+            "serviceUnreachable": "Không kết nối được dịch vụ tài khoản. Vui lòng thử lại."
         },
         "search": {
             "failed": "Tìm kiếm tài khoản thất bại. Hãy thử lại.",
@@ -1685,13 +1702,19 @@
             "loadMore": "Tải thêm",
             "noAccount": "Không có tài khoản nào khớp tên này.",
             "createNew": "Tạo tài khoản mới",
-            "createNewHint": "Khi lưu, một tài khoản người mua mới cho {{name}} sẽ được tạo và cấp liên kết đặt mật khẩu dùng một lần."
+            "createNewHint": "Khi lưu, một tài khoản người mua mới cho {{name}} sẽ được tạo và cấp liên kết đặt mật khẩu dùng một lần.",
+            "bindingTo": "Gói này sẽ gắn với tên đăng nhập \"{{username}}\". Người mua phải đăng nhập đúng tên đăng nhập này."
         },
         "success": {
             "created": "Đã tạo gói và lập tài khoản người mua.",
             "createdExisting": "Đã tạo gói cho tài khoản đã chọn.",
             "createdWithLink": "Đã tạo gói. Liên kết đặt mật khẩu đã được gửi / sẵn sàng để sao chép.",
             "updated": "Đã cập nhật gói."
+        },
+        "stacking": {
+            "continues": "Người mua này đã có gói còn hạn đến {{end}}. Gói mới sẽ bắt đầu từ {{start}}.",
+            "expired": "Gói trước của người mua này đã hết hạn, nên gói mới bắt đầu từ hôm nay.",
+            "bookingsAddUp": "Gói tính theo lượt đặt được cộng dồn: gói mới bắt đầu ngay, song song với gói hiện có."
         }
     },
     "buyerSetup": {
@@ -1887,13 +1910,10 @@
         "actionRequired": "Cần xử lý",
         "restoreUntil": "Có thể khôi phục đến {{when}}",
         "restore": "Khôi phục",
-        "mediaImages_one": "{{count}} ảnh",
-        "mediaImages_other": "{{count}} ảnh",
         "mediaVideos_one": "{{count}} video",
         "mediaVideos_other": "{{count}} video",
         "mediaFiles_one": "{{count}} tệp",
         "mediaFiles_other": "{{count}} tệp",
-        "mediaMore": "+{{count}} mục khác",
         "mediaVideo": "Video",
         "mediaFile": "Tệp đính kèm",
         "requestModeration": "Yêu cầu sửa hoặc xóa",

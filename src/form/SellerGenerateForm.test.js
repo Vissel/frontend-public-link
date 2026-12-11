@@ -96,7 +96,9 @@ describe("SellerGenerateForm plan list", () => {
         planDay: 7,
         remaining: 2,
         activeDate: "2026-11-25 00:00:00",
-        endedDate: "2026-12-09 00:00:00",
+        // Far enough out that the fixture stays "running" as wall-clock time
+        // advances; the suite intent is a plan that can still pay.
+        endedDate: "2030-12-09 00:00:00",
         planGroup: "PRODUCT",
         planState: "ACTIVE",
     };

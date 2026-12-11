@@ -10,10 +10,11 @@ import { FileIcon } from "./NewsIcons";
  * Every attachment of a post, split by kind: images keep the collage, videos get
  * a native player with the platform controls, and files become a download row.
  *
- * The collapsed mode exists for the feed: it renders ONE thumbnail plus a count
- * per kind instead of the whole set, which is what keeps a page of twenty posts
- * cheap. The card's own More button switches a single card to the full list —
- * the workload is reduced without hiding anything.
+ * The collapsed mode is the feed. It renders the FULL image collage — the
+ * pictures are the post, so a single thumbnail with a count chip would hide the
+ * thing the reader scrolled for — and keeps only videos and files behind the
+ * card's More button, because a mounted player costs far more than an `<img>`.
+ * The chips say exactly what is waiting, so nothing is hidden silently.
  *
  * Every interactive element stops propagation, because the whole card navigates
  * to the detail page: playing a video must not leave the feed.
@@ -30,53 +31,35 @@ const NewsMediaList = ({ media, collapsed = false, maxCellHeight }) => {
     const files = list.filter((item) => item.kind !== "IMAGE" && item.kind !== "VIDEO");
 
     if (collapsed) {
-        const first = images[0] || null;
-        const hidden = list.length - (first ? 1 : 0);
+        const hidden = videos.length + files.length;
         return (
-            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                {first ? (
-                    <Box
-                        component="img"
-                        src={newsFileUrl(first.url)}
-                        alt={first.fileName || ""}
-                        loading="lazy"
-                        decoding="async"
-                        sx={{
-                            width: 96,
-                            height: 96,
-                            objectFit: "cover",
-                            borderRadius: 1.5,
-                            border: "1px solid",
-                            borderColor: "divider",
-                            flexShrink: 0,
-                        }}
-                    />
-                ) : null}
+            <Stack spacing={1}>
                 {images.length > 0 ? (
-                    <Chip
-                        size="small"
-                        variant="outlined"
-                        label={t("news.mediaImages", { count: images.length })}
-                    />
-                ) : null}
-                {videos.length > 0 ? (
-                    <Chip
-                        size="small"
-                        variant="outlined"
-                        label={t("news.mediaVideos", { count: videos.length })}
-                    />
-                ) : null}
-                {files.length > 0 ? (
-                    <Chip
-                        size="small"
-                        variant="outlined"
-                        label={t("news.mediaFiles", { count: files.length })}
-                    />
+                    <NewsImageCollage images={images} maxCellHeight={maxCellHeight} />
                 ) : null}
                 {hidden > 0 ? (
-                    <Typography variant="caption" color="text.secondary">
-                        {t("news.mediaMore", { count: hidden })}
-                    </Typography>
+                    <Stack
+                        direction="row"
+                        spacing={1}
+                        alignItems="center"
+                        flexWrap="wrap"
+                        useFlexGap
+                    >
+                        {videos.length > 0 ? (
+                            <Chip
+                                size="small"
+                                variant="outlined"
+                                label={t("news.mediaVideos", { count: videos.length })}
+                            />
+                        ) : null}
+                        {files.length > 0 ? (
+                            <Chip
+                                size="small"
+                                variant="outlined"
+                                label={t("news.mediaFiles", { count: files.length })}
+                            />
+                        ) : null}
+                    </Stack>
                 ) : null}
             </Stack>
         );

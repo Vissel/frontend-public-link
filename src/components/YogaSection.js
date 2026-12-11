@@ -103,7 +103,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
     // booking dialog
     const [bookOpen, setBookOpen] = useState(false);
     const [bookOccurrence, setBookOccurrence] = useState(null);
-    const [bookForm, setBookForm] = useState({ buyerName: "", buyerUsername: "", paymentMode: "" });
+    const [bookForm, setBookForm] = useState({ buyerName: "", buyerUsername: "" });
     const [plans, setPlans] = useState([]);
     const [submitting, setSubmitting] = useState(false);
     // After a booking is saved the dialog becomes a second step instead of
@@ -539,7 +539,6 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
         setBookForm({
             buyerName: sellerView ? "" : data?.buyerFullName || "",
             buyerUsername: "",
-            paymentMode: "",
         });
         setError("");
         if (sellerView) {
@@ -558,7 +557,7 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
         setBookOpen(false);
         setBookStep("form");
         setBookResult(null);
-        setBookForm({ buyerName: "", buyerUsername: "", paymentMode: "" });
+        setBookForm({ buyerName: "", buyerUsername: "" });
     };
 
     // Closing on the transfer step must NOT pretend the booking vanished: it is
@@ -587,8 +586,8 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                 }
             } else {
                 payload.buyerName = bookForm.buyerName;
-                if (data?.buyerPlan && bookForm.paymentMode) {
-                    payload.paymentMode = bookForm.paymentMode;
+                if (data?.buyerPlan) {
+                    payload.paymentMode = "PLAN";
                 }
             }
             const res = await pubApi.post(`${YOGA}/book`, payload);
@@ -596,9 +595,14 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
             setBookResult(result);
             await loadCalendar();
             await refreshRangeIfOpen();
+            const packageBooking = result.booking?.paymentMode === "PLAN";
+            if (packageBooking || result.booking?.paid === true) {
+                resetBookDialog();
+                setNotice(t(packageBooking ? "yoga.success.bookedWithPlan" : "yoga.success.booked"));
+                return;
+            }
             if (sellerView) {
-                // The seller booked for someone else, so the seller answers
-                // whether that buyer has paid - PLAN or walk-in alike.
+                // Only unpaid walk-ins need the seller's payment decision.
                 setBookStep("payment");
                 return;
             }
@@ -1333,18 +1337,9 @@ const YogaSection = ({ token, saleEndedAt, onCopyWeekToNextWeek, focusWeekStart,
                                         required={!sellerView}
                                     />
                                 )}
-                                {!sellerView && data?.buyerPlan && (
-                                    <TextField
-                                        select
-                                        label={t("yoga.paymentMode")}
-                                        value={bookForm.paymentMode}
-                                        onChange={(e) => setBookForm((p) => ({ ...p, paymentMode: e.target.value }))}
-                                        fullWidth
-                                    >
-                                        <MenuItem value="">{t("yoga.payWithPlan")}</MenuItem>
-                                        <MenuItem value="PAY_AS_YOU_GO">{t("yoga.payAsYouGo")}</MenuItem>
-                                    </TextField>
-                                )}
+                                {((!sellerView && data?.buyerPlan) || bookForm.buyerUsername) ? (
+                                    <Alert severity="info">{t("yoga.packagePaymentHint")}</Alert>
+                                ) : null}
                             </>
                         )}
                         {bookStep === "transfer" && (

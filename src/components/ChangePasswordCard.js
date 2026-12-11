@@ -5,7 +5,6 @@ import {
     ButtonBase,
     Collapse,
     Stack,
-    SvgIcon,
     TextField,
     Typography,
 } from "@mui/material";
@@ -13,26 +12,11 @@ import { useTranslation } from "react-i18next";
 import JSEncrypt from "jsencrypt";
 import api, { pubApi } from "../api";
 import SectionBlock from "./SectionBlock";
+import ExpandChevron from "./ExpandChevron";
 
 const ACCOUNT = "/api/v1/account";
 const MIN_PASSWORD_LENGTH = 8;
 const FORM_ID = "self-account-password-form";
-
-/** Chevron drawn inline because the app carries no icon package. */
-const ExpandChevron = ({ expanded }) => (
-    <SvgIcon
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-        sx={{
-            flexShrink: 0,
-            color: "text.secondary",
-            transition: "transform 180ms ease",
-            transform: expanded ? "rotate(180deg)" : "none",
-        }}
-    >
-        <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z" />
-    </SvgIcon>
-);
 
 /**
  * Own-password change for the signed-in account.

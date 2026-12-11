@@ -22,7 +22,7 @@ import {
 } from "@mui/material";
 import { pubApi } from "../api";
 import { useTranslation } from "react-i18next";
-import { displayDate } from "../util/yoga";
+import { addDays, displayDate } from "../util/yoga";
 
 const SELLER = "/api/v1/yoga/seller";
 const SEARCH_SIZE = 20;
@@ -64,6 +64,10 @@ const YogaPlansManager = () => {
   // Fresh setup link handed back by plan/create (NEW only). Email and in-app
   // delivery are best-effort, so the link is always shown copyable.
   const [linkDialog, setLinkDialog] = useState(null);
+  // Save failures belong INSIDE the dialog. The page-level `error` banner is
+  // rendered behind the open dialog, so a refusal written there is invisible
+  // exactly where the seller is looking.
+  const [dialogError, setDialogError] = useState("");
 
   // Buyer account picker state (create mode only).
   const [query, setQuery] = useState("");
@@ -186,12 +190,19 @@ const YogaPlansManager = () => {
   // onInputChange on select, blur and clear; on blur it hands back the SELECTED
   // option's label, and treating that as typing would re-search for the literal
   // label ("Name — user") and wrongly report "no match" right after a valid
-  // pick. So ignore the programmatic reset/select/blur events, not real input.
+  // pick. So select/blur only reflect the chosen label into the box (inputValue
+  // is controlled by query, so without this the field keeps showing what was
+  // typed instead of the picked account), and neither re-searches or clears.
   const handleInputChange = (event, value, reason) => {
-    if (reason === "reset" || reason === "selectOption" || reason === "blur") return;
+    if (reason === "selectOption" || reason === "blur") {
+      setQuery(value);
+      return;
+    }
+    if (reason === "reset") return;
     setQuery(value);
     setSelected(null);
     setNewConsent(false);
+    setDialogError("");
     if (!composing) scheduleSearch(value);
   };
 
@@ -214,6 +225,7 @@ const YogaPlansManager = () => {
 
   const openCreate = () => {
     resetPicker();
+    setDialogError("");
     setDraft({
       sellerPlanCode: "",
       buyerName: "",
@@ -228,6 +240,7 @@ const YogaPlansManager = () => {
 
   const openEdit = (plan) => {
     resetPicker();
+    setDialogError("");
     setDraft({
       sellerPlanCode: plan.sellerPlanCode,
       buyerName: plan.buyerName,
@@ -243,6 +256,21 @@ const YogaPlansManager = () => {
 
   const isCreate = Boolean(draft) && !draft.sellerPlanCode;
   const noMatches = searchState === "done" && accounts.length === 0 && query.trim().length > 0;
+  // A buyer may hold several plans on this page. The server continues a new DAYS
+  // package after the latest window that is still valid, so say up front what
+  // the new plan will do instead of leaving the seller to guess.
+  const buyerPlans = selected
+    ? plans.filter((plan) => plan.buyerUsername === selected.username)
+    : [];
+  const runningDaysPlans = buyerPlans.filter(
+    (plan) => plan.quotaType !== QUOTA_BOOKINGS && plan.validUntil && !plan.expired
+  );
+  const latestEnd = runningDaysPlans.reduce(
+    (latest, plan) => (!latest || plan.validUntil > latest ? plan.validUntil : latest),
+    null
+  );
+  const stackedStart = latestEnd ? addDays(latestEnd, 1) : null;
+  const wantsDays = (draft?.quotaType || QUOTA_DAYS) !== QUOTA_BOOKINGS;
   const canSave = isCreate
     ? !saving && searchState !== "loading" && (Boolean(selected) || (noMatches && newConsent))
     : !saving;
@@ -264,7 +292,7 @@ const YogaPlansManager = () => {
         } else if (noMatches && newConsent) {
           account = { mode: "NEW", fullName: query.trim() };
         } else {
-          setError(t("yogaPlans.errors.selectTarget"));
+          setDialogError(t("yogaPlans.errors.selectTarget"));
           setSaving(false);
           return;
         }
@@ -302,9 +330,22 @@ const YogaPlansManager = () => {
         setDialogOpen(false);
       }
       await loadPlans();
+      setDialogError("");
     } catch (err) {
       console.error("Save plan failed", err);
-      setError(err?.response?.data?.errorMessage || t("yogaPlans.errors.save"));
+      // The refusal body is empty for this endpoint, so the status is the only
+      // signal: map it to an actionable localized sentence and keep the dialog
+      // open so the seller can correct the input without retyping everything.
+      const status = err?.response?.status;
+      const serverMessage = err?.response?.data?.errorMessage;
+      setDialogError(
+        serverMessage
+        || (status === 409
+          ? t("yogaPlans.errors.conflict")
+          : status === 502 || status === 503 || status === 504
+            ? t("yogaPlans.errors.serviceUnreachable")
+            : t("yogaPlans.errors.save"))
+      );
     } finally {
       setSaving(false);
     }
@@ -456,6 +497,29 @@ const YogaPlansManager = () => {
           {draft?.sellerPlanCode ? t("yogaPlans.editTitle") : t("yogaPlans.createTitle")}
         </DialogTitle>
         <DialogContent>
+          {dialogError && (
+            <Alert severity="error" onClose={() => setDialogError("")} sx={{ mb: 2 }}>
+              {dialogError}
+            </Alert>
+          )}
+          {isCreate && selected && wantsDays && stackedStart && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {t("yogaPlans.stacking.continues", {
+                end: displayDate(latestEnd),
+                start: displayDate(stackedStart),
+              })}
+            </Alert>
+          )}
+          {isCreate && selected && wantsDays && !stackedStart && buyerPlans.length > 0 && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {t("yogaPlans.stacking.expired")}
+            </Alert>
+          )}
+          {isCreate && selected && !wantsDays && buyerPlans.length > 0 && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {t("yogaPlans.stacking.bookingsAddUp")}
+            </Alert>
+          )}
           <Stack spacing={2} sx={{ pt: 1 }}>
             {isCreate ? (
               <>
@@ -469,6 +533,7 @@ const YogaPlansManager = () => {
                     if (val) {
                       setSelected(val);
                       setNewConsent(false);
+                      setDialogError("");
                     }
                   }}
                   inputValue={query}
@@ -523,6 +588,15 @@ const YogaPlansManager = () => {
                   <Button size="small" variant="text" onClick={handleLoadMore} disabled={saving}>
                     {t("yogaPlans.search.loadMore")}
                   </Button>
+                )}
+                {selected && (
+                  // Two accounts can share a display name (a buyer called
+                  // "micro02" next to the account "micro02"), and the plan only
+                  // pays for the account whose USERNAME is bound here. Naming it
+                  // outright stops a look-alike from being picked by accident.
+                  <Typography variant="caption" color="text.secondary">
+                    {t("yogaPlans.search.bindingTo", { username: selected.username })}
+                  </Typography>
                 )}
                 {noMatches && (
                   <Alert severity="warning">

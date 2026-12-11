@@ -54,6 +54,18 @@ const buildPost = (overrides = {}) => ({
     ...overrides,
 });
 
+const buildMedia = (index, kind = "IMAGE") => ({
+    uuid: `img-${index}`,
+    kind,
+    ordinal: index,
+    fileName: kind === "VIDEO" ? `clip-${index}.mp4` : `photo-${index}.png`,
+    mimeType: kind === "VIDEO" ? "video/mp4" : "image/png",
+    url: `/news/api/v1/public/media/img-${index}`,
+    widthPx: 1200,
+    heightPx: 900,
+    sizeBytes: 200000,
+});
+
 const renderCard = (post) =>
     render(
         <ThemeProvider theme={theme}>
@@ -212,5 +224,47 @@ describe("NewsPostCard", () => {
         expect(
             screen.getByText("This post was deleted because it was inappropriate.")
         ).toBeInTheDocument();
+    });
+
+    /**
+     * A feed card shows the pictures themselves. Replacing the collage with one
+     * thumbnail and a "4 images" chip made a four-photo post look like a
+     * one-photo post, so the cells are asserted one by one AND the chip is
+     * asserted gone — that is the design being protected here.
+     */
+    it("renders the whole image collage in the feed instead of a thumbnail and a count", () => {
+        renderCard(buildPost({ media: [1, 2, 3, 4].map((index) => buildMedia(index)) }));
+
+        [1, 2, 3, 4].forEach((index) => {
+            expect(
+                screen.getByRole("button", { name: `Enlarge image ${index}` })
+            ).toBeInTheDocument();
+        });
+        expect(screen.getAllByRole("img", { name: /^photo-/ })).toHaveLength(4);
+        expect(screen.queryByText("4 images")).not.toBeInTheDocument();
+        // All four pictures are already on screen, so there is nothing to expand.
+        expect(screen.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
+    });
+
+    it("keeps a video folded behind More while the images stay visible", () => {
+        renderCard(
+            buildPost({
+                body: "Short body.",
+                media: [buildMedia(1), buildMedia(2), buildMedia(3, "VIDEO")],
+            })
+        );
+
+        expect(screen.getByRole("button", { name: "Enlarge image 1" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Enlarge image 2" })).toBeInTheDocument();
+        expect(screen.getByText("1 video")).toBeInTheDocument();
+        // The player is not mounted yet: a page of twenty posts must not start
+        // twenty players. The video is addressed by the aria-label the player
+        // carries, which is how the page itself finds it.
+        expect(screen.queryByLabelText("clip-3.mp4")).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "More" }));
+
+        expect(screen.getByLabelText("clip-3.mp4")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Enlarge image 1" })).toBeInTheDocument();
     });
 });

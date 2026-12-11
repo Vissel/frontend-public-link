@@ -145,6 +145,28 @@ const postRefresh = async (refreshToken) => {
 };
 
 /**
+ * Best-effort server-side revocation for the shared session: the gateway's
+ * /logout consumes (or blacklists) the refresh token, so an expired session
+ * cannot be replayed. Fire-and-forget on purpose - local sign-out must never
+ * wait on the network, and a dead token must not block it.
+ */
+const revokeSessionOnServer = () => {
+  const { refreshToken } = getStoredAuth();
+  if (!refreshToken) {
+    return;
+  }
+  axios
+    .post(
+      `${config.baseURL}/api/v1/auth/logout`,
+      { refreshToken },
+      { withCredentials: true, timeout: config.timeout }
+    )
+    .catch(() => {
+      /* best-effort: local sign-out proceeds regardless */
+    });
+};
+
+/**
  * Publish a refreshed pair, but only for the generation we captured it for. A logout
  * or account switch during the in-flight request bumps the generation, and writing
  * this now-stale pair back would resurrect the outgoing session over the new one.
@@ -298,6 +320,9 @@ const createResponseErrorHandler = (instance) => {
             originGeneration == null ||
             getStoredAuth().generation === originGeneration
           ) {
+            // The session is over server-side (idle timeout, revocation):
+            // revoke what is left of it, then sign out locally.
+            revokeSessionOnServer();
             clearAuthStorage();
           }
           const cause = refreshError.cause;
@@ -319,6 +344,7 @@ const createResponseErrorHandler = (instance) => {
         originGeneration == null ||
         getStoredAuth().generation === originGeneration
       ) {
+        revokeSessionOnServer();
         clearAuthStorage();
       }
     }

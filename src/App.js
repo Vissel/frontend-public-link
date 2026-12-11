@@ -15,6 +15,7 @@ import NotificationPage from "./page/NotificationPage";
 import AdminChatPage from "./page/AdminChatPage";
 import SetupPage from "./page/SetupPage";
 import SelfAccountPage from "./page/SelfAccountPage";
+import ManagePage from "./page/ManagePage";
 import PaymentPage from "./page/PaymentPage";
 import BuyerSetupPage from "./page/BuyerSetupPage";
 import NewsPage from "./page/NewsPage";
@@ -315,6 +316,18 @@ function App() {
                 element={
                   <Layout>
                     <SelfAccountPage />
+                  </Layout>
+                }
+              />
+              {/* Manage: the seller's sale environments and yoga plans, plus
+                the account's own booking history and the plans it holds.
+                Each section is collapsed until asked for; Home deep-links
+                into one of them with ?expand=<section>. */}
+              <Route
+                path="/manage"
+                element={
+                  <Layout>
+                    <ManagePage />
                   </Layout>
                 }
               />

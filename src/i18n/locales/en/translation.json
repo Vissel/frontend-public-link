@@ -24,6 +24,7 @@
         "delete": "Delete",
         "done": "Done",
         "edit": "Edit",
+        "manage": "Manage",
         "submitting": "Submitting…",
         "expand": "Expand",
         "collapse": "Collapse"
@@ -37,6 +38,7 @@
         "register": "Register",
         "setup": "Setup",
         "morePlan": "More plan",
+        "manage": "Manage",
         "news": "News",
         "userManagement": "Users",
         "chat": "Chat",
@@ -228,6 +230,18 @@
         "freeUsed": "Free plan already used",
         "freeAutoNote": "Activates immediately once selected, no bank transfer needed.",
         "freeUsedNote": "One free plan per account, and you have already used it. Only a paid plan can be bought here. Contact admin if you think this is wrong."
+    },
+    "manage": {
+        "title": "Manage",
+        "titleProduct": "Manage {{name}}",
+        "titleYoga": "Manage Yoga",
+        "titleBadminton": "Manage Badminton court",
+        "subtitle": "Your sale environments, yoga payment plans, booking history and plans in one place.",
+        "linkGroupTitle": "My link",
+        "bookingGroupTitle": "My Booking",
+        "yogaPlansTitle": "Yoga payment plans",
+        "yogaPlansDesc": "Define what each buyer paid for (days mapped to a VND amount) on your yoga pages. Search for the buyer's existing account and select it; only when no account matches can you create a new one and send a password link.",
+        "bookingPlanTitle": "Paid plans"
     },
     "morePlan": {
         "title": "Buy more plans",
@@ -1283,6 +1297,7 @@
         "menuLabel": "My account",
         "accountTitle": "Account information",
         "accountDesc": "Your full name is what other people see. The email receives setup and reset links and cannot change once it is set.",
+        "accountCollapsedHint": "Open this section to see and edit your account details.",
         "username": "Username",
         "fullName": "Full name",
         "email": "Email",
@@ -1313,8 +1328,6 @@
         "remaining": "Remaining",
         "transferTitle": "My transfer accounts",
         "transferDesc": "Buyers can use these accounts when paying for your orders.",
-        "yogaPlansTitle": "Yoga payment plans",
-        "yogaPlansDesc": "Define what each buyer paid for (days mapped to a VND amount) on your yoga pages. Search for the buyer's existing account and select it; only when no account matches can you create a new one and send a password link.",
         "errors": {
             "load": "Failed to load your payment plans.",
             "save": "Failed to save your profile.",
@@ -1558,6 +1571,7 @@
         "buyerName": "Your name",
         "paymentMode": "Payment",
         "payWithPlan": "Use my payment plan",
+        "packagePaymentHint": "This booking uses the prepaid package if it covers the class. No additional transfer is needed.",
         "payAsYouGo": "Pay per visit",
         "booking": "Booking...",
         "planBanner": "Your plan: {{remaining}}/{{total}} days left, valid until {{date}}.",
@@ -1626,6 +1640,7 @@
             "classSaved": "Class saved.",
             "classDeleted": "Class removed.",
             "booked": "Slot booked.",
+            "bookedWithPlan": "Booking paid with the buyer package. No additional transfer is needed.",
             "cancelled": "Booking cancelled.",
             "paid": "Payment confirmed. Thank you!",
             "unpaid": "Booking saved as not paid."
@@ -1676,7 +1691,9 @@
             "load": "Failed to load plans.",
             "save": "Failed to save the plan.",
             "buyerRequired": "Buyer name is required.",
-            "selectTarget": "Select an existing account, or confirm creating a new one."
+            "selectTarget": "Select an existing account, or confirm creating a new one.",
+            "conflict": "This plan conflicts with the current data. Refresh the list and try again.",
+            "serviceUnreachable": "The account service could not be reached. Please try again."
         },
         "search": {
             "failed": "The account search failed. Try again.",
@@ -1685,13 +1702,19 @@
             "loadMore": "Load more",
             "noAccount": "No account matches this name.",
             "createNew": "Create a new account",
-            "createNewHint": "On save a new buyer account for {{name}} is created and a one-time setup link is issued."
+            "createNewHint": "On save a new buyer account for {{name}} is created and a one-time setup link is issued.",
+            "bindingTo": "This plan will be bound to username \"{{username}}\". The buyer must sign in with that exact username."
         },
         "success": {
             "created": "Plan created and buyer account provisioned.",
             "createdExisting": "Plan created for the selected account.",
             "createdWithLink": "Plan created. The setup link was emailed / is ready to copy.",
             "updated": "Plan updated."
+        },
+        "stacking": {
+            "continues": "This buyer already has a plan valid until {{end}}. The new plan starts on {{start}}.",
+            "expired": "This buyer's earlier plan has expired, so the new plan starts today.",
+            "bookingsAddUp": "Booking-count plans add up: the new plan starts right away alongside the existing one."
         }
     },
     "buyerSetup": {
@@ -1887,13 +1910,10 @@
         "actionRequired": "Action required",
         "restoreUntil": "Restorable until {{when}}",
         "restore": "Restore",
-        "mediaImages_one": "{{count}} image",
-        "mediaImages_other": "{{count}} images",
         "mediaVideos_one": "{{count}} video",
         "mediaVideos_other": "{{count}} videos",
         "mediaFiles_one": "{{count}} file",
         "mediaFiles_other": "{{count}} files",
-        "mediaMore": "+{{count}} more",
         "mediaVideo": "Video",
         "mediaFile": "Attachment",
         "requestModeration": "Request edit or delete",

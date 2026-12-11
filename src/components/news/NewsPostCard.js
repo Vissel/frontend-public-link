@@ -23,9 +23,9 @@ const CLAMP_HINT_CHARS = 220;
  * inside stops propagation so a vote never becomes a page change.
  *
  * Feed cards start COLLAPSED and offer their own More/Less button. Collapsed
- * means a three-line body clamp, ONE thumbnail and per-kind count chips, so a
- * page of twenty posts does not mount five videos nobody asked for; expanding
- * affects only that card and mounts the full media set. The button stops
+ * means a three-line body clamp and the image collage at feed size; videos and
+ * files stay folded away, because a page of twenty posts must not mount five
+ * players nobody asked for. Expanding affects only that card. The button stops
  * propagation, otherwise "More" would navigate away from the post it is meant
  * to reveal.
  *
@@ -75,10 +75,11 @@ const NewsPostCard = ({ post, variant = "news", onPostChange }) => {
     }
 
     const media = mediaOf(post);
-    const images = media.filter((item) => item.kind === "IMAGE");
     const nonImageMedia = media.filter((item) => item.kind !== "IMAGE");
     const longBody = (post.body || "").length > CLAMP_HINT_CHARS;
-    const collapsible = variant === "feed" && (longBody || images.length > 1 || nonImageMedia.length > 0);
+    // Images are always shown, so they never make a card expandable; only a long
+    // body or a player/download still folded away does.
+    const collapsible = variant === "feed" && (longBody || nonImageMedia.length > 0);
     const showFull = variant !== "feed" || expanded;
     const pendingForMe = post.pendingRequest && post.authorUsername === username;
 

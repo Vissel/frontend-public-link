@@ -119,7 +119,10 @@ describe("EnvironmentTimeDialog", () => {
         fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
         expect(await screen.findByText(/new public link/)).toBeInTheDocument();
-        expect(screen.getByText("/publink?token=NEW")).toBeInTheDocument();
+        // a link meant to be shared must carry the origin, not just the path
+        expect(
+            screen.getByText(`${window.location.origin}/publink?token=NEW`)
+        ).toBeInTheDocument();
         expect(onClose).not.toHaveBeenCalled();
         expect(pubApi.post).toHaveBeenCalledWith("/admin/v1/environment/extend", {
             requestUuid: "REQ-1",

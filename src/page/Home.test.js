@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import i18n from "../i18n";
 import { pubApi } from "../api";
 import Home from "./Home";
@@ -142,4 +142,28 @@ it("still navigates when an active product row is clicked", async () => {
     fireEvent.click(screen.getByText("Active"));
 
     expect(mockNavigate).toHaveBeenCalledWith("/publink?token=active");
+});
+
+it("opens the Manage page for a row with the environments section preselected", async () => {
+    render(<Home />);
+
+    await screen.findByText("Active product");
+    fireEvent.click(screen.getAllByRole("button", { name: "Manage" })[0]);
+
+    const target = mockNavigate.mock.calls[0][0];
+    expect(target).toContain("/manage?");
+    expect(target).toContain("requestUuid=uuid-active");
+    expect(target).toContain("expand=saleEnvironments");
+    // The row-level navigation must not fire as well.
+    expect(target).not.toBe("/publink?token=active");
+});
+
+it("links the booking history card to the Manage page", async () => {
+    render(<Home />);
+
+    await screen.findByText("Active product");
+    const card = screen.getByTestId("booking-history-card");
+    fireEvent.click(within(card).getByRole("button", { name: "Manage" }));
+
+    expect(mockNavigate).toHaveBeenCalledWith("/manage?expand=history");
 });

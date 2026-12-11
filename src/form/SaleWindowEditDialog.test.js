@@ -18,11 +18,13 @@ const environment = {
 };
 
 const copyWeek = {
-    endAt: "2026-12-10T23:59",
-    sourceStart: "2026-11-27",
-    sourceEnd: "2026-12-03",
-    targetStart: "2026-12-04",
-    targetEnd: "2026-12-10",
+    // Far enough out that the fixture stays a FUTURE extension as wall-clock
+    // time advances; the suite pins the copy-week extension flow, not a date.
+    endAt: "2027-12-10T23:59",
+    sourceStart: "2027-11-27",
+    sourceEnd: "2027-12-03",
+    targetStart: "2027-12-04",
+    targetEnd: "2027-12-10",
     classCount: 9,
 };
 
@@ -70,13 +72,13 @@ describe("SaleWindowEditDialog copy-week mode", () => {
 
         expect(screen.getByText("Copy this week's classes to next week")).toBeInTheDocument();
         expect(screen.getByText(
-            "This week: 27/11/2026 – 03/12/2026 (9 classes)"
+            "This week: 27/11/2027 – 03/12/2027 (9 classes)"
         )).toBeInTheDocument();
-        expect(screen.getByText("Next week: 04/12/2026 – 10/12/2026")).toBeInTheDocument();
+        expect(screen.getByText("Next week: 04/12/2027 – 10/12/2027")).toBeInTheDocument();
         // The picker may print the adapter's day/month order; the datetime we
         // prefilled is what matters here.
         expect(screen.getByLabelText("New sale end").value)
-            .toMatch(/^(10\/12\/2026|12\/10\/2026) 23:59$/);
+            .toMatch(/^(10\/12\/2027|12\/10\/2027) 23:59$/);
         expect(screen.queryByRole("button", { name: "Close now" })).toBeNull();
         // Flush the asynchronous plan-coverage load.
         await screen.findByText(/2027-01-31 23:59/);
@@ -85,11 +87,11 @@ describe("SaleWindowEditDialog copy-week mode", () => {
     it("extends the sale to the confirmed datetime", async () => {
         const { onSaved, onClose } = renderCopyWeek();
 
-        fireEvent.click(screen.getByRole("button", { name: "Extend to 10/12/2026 23:59" }));
+        fireEvent.click(screen.getByRole("button", { name: "Extend to 10/12/2027 23:59" }));
 
         await waitFor(() => expect(pubApi.post).toHaveBeenCalledWith(
             "/api/v1/seller/environment/updateWindow",
-            { requestUuid: "uuid-1", endAt: new Date(2026, 11, 10, 23, 59).getTime() }
+            { requestUuid: "uuid-1", endAt: new Date(2027, 11, 10, 23, 59).getTime() }
         ));
         await waitFor(() => expect(onSaved).toHaveBeenCalled());
         await waitFor(() => expect(onClose).toHaveBeenCalled());

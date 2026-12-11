@@ -58,6 +58,13 @@ function Header() {
       label: t("header.morePlan"),
       variant: location.pathname === "/morePlan" ? "contained" : "text",
     });
+    // The Manage hub: sale environments and yoga plans for a seller, booking
+    // history and the plans the account holds for every non-admin role.
+    navItems.push({
+      to: "/manage",
+      label: t("header.manage"),
+      variant: location.pathname === "/manage" ? "contained" : "text",
+    });
   }
   // Admins keep the setup screen. Sellers and buyers reach their own settings,
   // plans and transfer accounts from the identity block of the account menu

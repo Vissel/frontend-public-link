@@ -13,10 +13,10 @@ jest.mock("../AuthContext", () => ({
     useAuth: () => ({ userRole: "BUYER" }),
 }));
 
-// The seller-only blocks are covered by their own suites; this page test only
-// needs to know they are not rendered for a buyer.
+// The seller-only block is covered by its own suite; this page test only
+// needs to know it is not rendered for a buyer. The plans and the yoga plans
+// manager moved to the Manage page, so this page no longer mounts them.
 jest.mock("../components/TransferInfoManager", () => () => null);
-jest.mock("../components/YogaPlansManager", () => () => null);
 
 /**
  * The account section of /self: the login name is fixed, the role is not
@@ -34,10 +34,9 @@ const profile = (overrides = {}) => ({
     ...overrides,
 });
 
-const stubLoad = (nextProfile, packages = []) => {
+const stubLoad = (nextProfile) => {
     pubApi.get.mockImplementation((url) => {
         if (url.endsWith("/self")) return Promise.resolve({ data: nextProfile });
-        if (url.endsWith("/myPackages")) return Promise.resolve({ data: packages });
         return Promise.resolve({ data: [] });
     });
     pubApi.post.mockResolvedValue({ data: nextProfile });
@@ -45,10 +44,15 @@ const stubLoad = (nextProfile, packages = []) => {
 
 const saveButton = () => screen.getByRole("button", { name: "Save changes" });
 
+/** The account block's heading, which is itself the expand/collapse control. */
+const accountToggle = () => screen.getByRole("button", { name: /Account information/ });
+
 /** Render and wait until the loaded profile has actually reached the fields. */
-const renderLoaded = async (nextProfile, packages = []) => {
-    stubLoad(nextProfile, packages);
+const renderLoaded = async (nextProfile) => {
+    stubLoad(nextProfile);
     render(<SelfAccountPage />);
+    // collapsed by default like the password card, so open it first
+    fireEvent.click(await screen.findByRole("button", { name: /Account information/ }));
     await screen.findByDisplayValue(nextProfile.name);
 };
 
@@ -59,6 +63,24 @@ beforeAll(async () => {
 beforeEach(() => jest.clearAllMocks());
 
 describe("SelfAccountPage account section", () => {
+    it("keeps the account block collapsed until its heading is clicked", async () => {
+        stubLoad(profile());
+        render(<SelfAccountPage />);
+
+        const toggle = await screen.findByRole("button", { name: /Account information/ });
+        expect(toggle).toHaveAttribute("aria-expanded", "false");
+        expect(screen.getByText("Open this section to see and edit your account details.")).toBeInTheDocument();
+        expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+
+        fireEvent.click(toggle);
+
+        expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+        expect(accountToggle()).toHaveAttribute("aria-expanded", "true");
+
+        fireEvent.click(accountToggle());
+        await waitFor(() => expect(screen.queryByLabelText("Username")).not.toBeInTheDocument());
+    });
+
     it("shows a fixed login name and no role field", async () => {
         await renderLoaded(profile());
 
@@ -102,26 +124,11 @@ describe("SelfAccountPage account section", () => {
         ));
     });
 
-    it("shows a date package counting down even when it has no bookings", async () => {
-        await renderLoaded(profile(), [{
-            sellerPlanCode: "plan-1",
-            envId: "env-1",
-            productName: "Yoga",
-            sellerUsername: "seller01",
-            quotaType: "DAYS",
-            totalDays: 7,
-            usedDays: 2,
-            usedBookings: 0,
-            remainingDays: 5,
-            validUntil: "2026-12-04",
-            expired: false,
-            state: "ACTIVE",
-            amountVnd: 15000,
-        }]);
+    it("no longer lists the plans that moved to the Manage page", async () => {
+        await renderLoaded(profile());
 
-        expect(await screen.findByText("5/7 days left")).toBeInTheDocument();
-        expect(screen.getByText("Valid until 04/12/2026")).toBeInTheDocument();
-        expect(screen.getByText("0 bookings used")).toBeInTheDocument();
+        expect(screen.queryByText("My payment packages")).not.toBeInTheDocument();
+        expect(screen.queryByText("Yoga payment plans")).not.toBeInTheDocument();
     });
 
     it("presents an already set email as read-only", async () => {

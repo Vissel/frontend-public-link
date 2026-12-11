@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import i18n from "../i18n";
 import { pubApi } from "../api";
+import { useAuth } from "../AuthContext";
 import YogaSection from "./YogaSection";
 import PickerProvider from "./PickerProvider";
 import { isoWeekday, todayIso, addDays, displayDate } from "../util/yoga";
@@ -12,7 +13,7 @@ jest.mock("../api", () => ({
 }));
 
 jest.mock("../AuthContext", () => ({
-    useAuth: () => ({ isAuthenticated: false }),
+    useAuth: jest.fn(),
 }));
 
 // The transfer card imports RouterLink for its seller-only account picker.
@@ -77,6 +78,7 @@ beforeEach(() => {
         scrollCalls.push({ element: this, options });
     };
     jest.clearAllMocks();
+    useAuth.mockReturnValue({ isAuthenticated: false });
 });
 
 afterEach(() => {
@@ -460,16 +462,16 @@ describe("YogaSection booking payment step", () => {
         },
     };
 
-    const stubBookFlow = (items, sellerView = false) => {
+    const stubBookFlow = (items, sellerView = false, response = bookResponse, buyerPlan = null) => {
         pubApi.post.mockImplementation((url) => {
             if (url.endsWith("/calendar")) {
-                return Promise.resolve({ data: { items, sellerView } });
+                return Promise.resolve({ data: { items, sellerView, buyerPlan } });
             }
             if (url.endsWith("/classes")) {
                 return Promise.resolve({ data: { items: [] } });
             }
             if (url.endsWith("/yoga/book")) {
-                return Promise.resolve({ data: bookResponse });
+                return Promise.resolve({ data: response });
             }
             if (url.endsWith("/attendees")) {
                 return Promise.resolve({ data: [] });
@@ -484,6 +486,69 @@ describe("YogaSection booking payment step", () => {
         fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Walk In" } });
         fireEvent.click(screen.getByRole("button", { name: "Book" }));
     };
+
+    it.each(["DAYS", "BOOKINGS"])("uses a signed-in buyer's %s package without a transfer step", async (quotaType) => {
+        useAuth.mockReturnValue({ isAuthenticated: true });
+        stubBookFlow([occurrence()], false, {
+            booking: { bookingCode: "paid-1", paymentMode: "PLAN", paid: true },
+            requiresConfirmation: false,
+        }, { quotaType, totalDays: 7, remainingDays: 5, usedBookings: 2, validUntil: "2030-01-01" });
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+
+        fireEvent.click(await screen.findByText("Ball"));
+        expect(screen.getByText(
+            "This booking uses the prepaid package if it covers the class. No additional transfer is needed."
+        )).toBeInTheDocument();
+        expect(screen.queryByLabelText("Payment")).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Book" }));
+
+        expect(await screen.findByText(
+            "Booking paid with the buyer package. No additional transfer is needed."
+        )).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(screen.queryByText("Transfer to complete the booking")).not.toBeInTheDocument();
+        expect(pubApi.post).toHaveBeenCalledWith(expect.stringContaining("/yoga/book"),
+            expect.objectContaining({ paymentMode: "PLAN" }));
+        expect(pubApi.post.mock.calls.filter(([url]) => url.endsWith("/payment/confirm"))).toHaveLength(0);
+    });
+
+    it.each([
+        ["PLAN", true], ["PLAN", false], ["PAY_AS_YOU_GO", true],
+    ])("never prompts again for %s / paid=%s even with a stale confirmation flag", async (paymentMode, paid) => {
+        stubBookFlow([occurrence()], false, {
+            booking: { bookingCode: "paid-1", paymentMode, paid }, requiresConfirmation: true,
+        });
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+        await bookAsGuest();
+        await screen.findByText(paymentMode === "PLAN"
+            ? "Booking paid with the buyer package. No additional transfer is needed." : "Slot booked.");
+        expect(screen.queryByText("Transfer to complete the booking")).not.toBeInTheDocument();
+        expect(pubApi.post.mock.calls.filter(([url]) => url.endsWith("/payment/confirm"))).toHaveLength(0);
+    });
+
+    it("skips the seller payment question when booking for a package buyer", async () => {
+        stubBookFlow([occurrence()], true, {
+            booking: { bookingCode: "paid-1", paymentMode: "PLAN", paid: true }, requiresConfirmation: false,
+        });
+        pubApi.get.mockResolvedValue({
+            data: [{
+                buyerUsername: "buyer01", buyerName: "Buyer One", remainingDays: 5, quotaType: "DAYS",
+            }]
+        });
+        render(<PickerProvider><YogaSection token="t" /></PickerProvider>);
+        fireEvent.click(await screen.findByText("Ball"));
+        fireEvent.click(await screen.findByRole("button", { name: "Book" }));
+        fireEvent.mouseDown(await screen.findByLabelText("Book for"));
+        fireEvent.click(await screen.findByRole("option", { name: /Buyer One/ }));
+        fireEvent.click(screen.getByRole("button", { name: "Book" }));
+
+        await screen.findByText("Booking paid with the buyer package. No additional transfer is needed.");
+        expect(screen.queryByText("Payment status")).not.toBeInTheDocument();
+        expect(screen.queryByText("Transfer to complete the booking")).not.toBeInTheDocument();
+        expect(pubApi.post).toHaveBeenCalledWith(expect.stringContaining("/yoga/book"),
+            expect.objectContaining({ buyerUsername: "buyer01" }));
+        expect(pubApi.post.mock.calls.filter(([url]) => url.endsWith("/booking/payment"))).toHaveLength(0);
+    });
 
     it("shows the transfer account after a guest PAYG booking and confirms it", async () => {
         stubBookFlow([occurrence()]);

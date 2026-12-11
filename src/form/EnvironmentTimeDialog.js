@@ -26,6 +26,16 @@ import { copyText } from "../util/clipboard";
 import { formatDateTime, fromInputValue, parsePlanDate, toInputValue } from "../util/planWindow";
 
 /**
+ * The server hands back a bare path such as /publink?token=... A link that is
+ * meant to be handed to a buyer is useless without the origin, so both the text
+ * shown and the text copied are absolute.
+ */
+const absoluteLink = (link) => {
+    if (!link) return "";
+    return /^https?:\/\//i.test(link) ? link : `${window.location.origin}${link}`;
+};
+
+/**
  * Admin control of one environment's live window.
  *
  * Three actions, all charged to a plan of the seller:
@@ -208,6 +218,7 @@ const EnvironmentTimeDialog = ({ open, action, environment, onClose, onSaved }) 
 
     const title = t(`environmentDetail.time.${action}`);
     const showPlans = needsPlan && (plansLoaded || plans.length > 0);
+    const shareLink = absoluteLink(savedLink);
 
     return (
         <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
@@ -223,12 +234,12 @@ const EnvironmentTimeDialog = ({ open, action, environment, onClose, onSaved }) 
                                 </Typography>
                                 <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                                     <Box sx={{ minWidth: 0, overflowWrap: "anywhere", fontSize: "0.8rem" }}>
-                                        {savedLink}
+                                        {shareLink}
                                     </Box>
                                     <Button
                                         size="small"
                                         variant="outlined"
-                                        onClick={() => copyText(savedLink, () => {
+                                        onClick={() => copyText(shareLink, () => {
                                             setCopied(true);
                                             setTimeout(() => setCopied(false), 2000);
                                         })}

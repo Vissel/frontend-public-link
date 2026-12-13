@@ -748,7 +748,7 @@
         "saveChanges": "Save Changes",
         "saving": "Saving...",
         "errors": {
-            "missingToken": "Missing token parameter.",
+            "missingToken": "This link is incomplete.",
             "unableToLoad": "Unable to load sale space. The link may be invalid or expired.",
             "notFound": "Sale space not found or link is invalid.",
             "orderFailed": "Failed to place order. Please try again.",

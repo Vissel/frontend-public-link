@@ -5,6 +5,8 @@ import PublinkPage from "./PublinkPage";
 
 let mockRole = "ADMIN";
 let mockUsername = "micro01";
+let mockSearch = "?token=token";
+let mockParams = {};
 
 jest.mock("../api", () => ({
     __esModule: true,
@@ -14,9 +16,12 @@ jest.mock("../api", () => ({
 
 // Replaced wholesale: this page only needs the token location, and loading the
 // real package drags in the react-router/dom subpath, which Jest cannot resolve.
+// The search string and route params are switchable so the short-link mode has
+// its own entry point.
 jest.mock("react-router-dom", () => ({
-    useLocation: () => ({ search: "?token=token" }),
+    useLocation: () => ({ search: mockSearch }),
     useNavigate: () => jest.fn(),
+    useParams: () => mockParams,
 }));
 
 jest.mock("../AuthContext", () => ({
@@ -112,6 +117,57 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockRole = "ADMIN";
     mockUsername = "micro01";
+    mockSearch = "?token=token";
+    mockParams = {};
+});
+
+describe("PublinkPage short link", () => {
+    it("loads the sale space by slug and needs no token in the URL", async () => {
+        mockRole = "BUYER";
+        mockSearch = "";
+        mockParams = { slug: "micro-one-cha-bo-hue-ab12cd34" };
+        stubApi(saleSpace({
+            publicLink: "/s/micro-one-cha-bo-hue-ab12cd34",
+            linkToken: "minted-token",
+        }));
+        renderPage();
+
+        expect(await screen.findByText("Cha bo Hue")).toBeInTheDocument();
+        expect(pubApi.post).toHaveBeenCalledWith(
+            "/api/v1/publish/publink",
+            {},
+            { params: { slug: "micro-one-cha-bo-hue-ab12cd34", mediaMode: "reference" } }
+        );
+        expect(pubApi.post).not.toHaveBeenCalledWith(
+            "/api/v1/publish/publink",
+            {},
+            expect.objectContaining({ params: expect.objectContaining({ token: expect.anything() }) })
+        );
+    });
+
+    it("copies the short share link instead of the token URL", async () => {
+        mockRole = "SELLER";
+        mockSearch = "";
+        mockParams = { slug: "micro-one-cha-bo-hue-ab12cd34" };
+        stubApi(saleSpace({
+            isSellerView: true,
+            publicLink: "/s/micro-one-cha-bo-hue-ab12cd34",
+            linkToken: "minted-token",
+        }));
+        const writeText = jest.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, "clipboard", {
+            value: { writeText },
+            configurable: true,
+        });
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: "Share link" }));
+
+        await waitFor(() => expect(writeText).toHaveBeenCalledWith(
+            `${window.location.origin}/s/micro-one-cha-bo-hue-ab12cd34`
+        ));
+        delete navigator.clipboard;
+    });
 });
 
 describe("PublinkPage product title editing", () => {

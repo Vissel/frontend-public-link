@@ -748,7 +748,7 @@
         "saveChanges": "Lưu thay đổi",
         "saving": "Đang lưu...",
         "errors": {
-            "missingToken": "Thiếu tham số token.",
+            "missingToken": "Liên kết không đầy đủ.",
             "unableToLoad": "Không thể tải không gian bán hàng. Liên kết có thể không hợp lệ hoặc đã hết hạn.",
             "notFound": "Không tìm thấy không gian bán hàng hoặc liên kết không hợp lệ.",
             "orderFailed": "Không thể đặt hàng. Vui lòng thử lại.",

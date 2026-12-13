@@ -144,6 +144,25 @@ function App() {
                 </Layout>
               }
             />
+            {/* Short public link page. /s/<slug> is resolved by the gateway to
+              a redirect here, and the page fetches the sale space by slug, so
+              the minted token never appears in the address bar. */}
+            <Route
+              path="/p/:slug"
+              element={
+                <Layout>
+                  <PublinkPage />
+                </Layout>
+              }
+            />
+            <Route
+              path="/p"
+              element={
+                <Layout>
+                  <PublinkPage />
+                </Layout>
+              }
+            />
             <Route
               path="/error"
               element={

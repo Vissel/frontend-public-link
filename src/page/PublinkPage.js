@@ -11,7 +11,7 @@ import {
     TextField,
     Typography,
 } from "@mui/material";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { pubApi } from "../api/index";
 import { useAuth } from "../AuthContext";
 import PageContainer from "../components/PageContainer";
@@ -46,15 +46,27 @@ const saleSpaceParams = (token) => ({ token, mediaMode: "reference" });
 
 const PublinkPage = () => {
     const location = useLocation();
-    const navigate = useNavigate();
     const queryParams = new URLSearchParams(location.search);
-    const token = queryParams.get("token");
+    // Two ways in: the short link (/p/<slug>) and the legacy token URL
+    // (/publink?token=...). The slug page receives the minted token in the
+    // response body (linkToken) instead of the address bar.
+    const { slug } = useParams();
+    const initialToken = queryParams.get("token");
+    const [token, setToken] = useState(initialToken || "");
 
     const [saleSpace, setSaleSpace] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const { userRole, username } = useAuth();
     const { t } = useTranslation();
+
+    // One request shape for every read of this page: by slug when the page was
+    // opened through the short link, by token on links shared before it.
+    const saleSpaceRequest = useCallback(() => (
+        slug
+            ? pubApi.post("/api/v1/publish/publink", {}, { params: { slug, mediaMode: "reference" } })
+            : pubApi.post("/api/v1/publish/publink", {}, { params: saleSpaceParams(initialToken) })
+    ), [slug, initialToken]);
 
     // Order form state
     const [buyerName, setBuyerName] = useState("");
@@ -95,16 +107,18 @@ const PublinkPage = () => {
         );
 
     useEffect(() => {
-        if (!token) {
+        if (!slug && !initialToken) {
             setError(t("publink.errors.missingToken"));
             setLoading(false);
             return;
         }
 
-        pubApi
-            .post("/api/v1/publish/publink", {}, { params: saleSpaceParams(token) })
+        saleSpaceRequest()
             .then((response) => {
                 setSaleSpace(response.data);
+                if (response.data?.linkToken) {
+                    setToken(response.data.linkToken);
+                }
                 setLoading(false);
             })
             .catch((err) => {
@@ -115,7 +129,7 @@ const PublinkPage = () => {
                 );
                 setLoading(false);
             });
-    }, [token]);
+    }, [saleSpaceRequest, slug, initialToken, t]);
 
     const handlePlaceOrder = async (e) => {
         e.preventDefault();
@@ -145,9 +159,7 @@ const PublinkPage = () => {
                 setOrderAmount(1);
                 setOrderNote("");
                 // Refresh data to show new order
-                const refreshResponse = await pubApi.post("/api/v1/publish/publink", {}, {
-                    params: saleSpaceParams(token),
-                });
+                const refreshResponse = await saleSpaceRequest();
                 setSaleSpace(refreshResponse.data);
             }
         } catch (err) {
@@ -165,12 +177,10 @@ const PublinkPage = () => {
     };
 
     const refreshSaleSpace = useCallback(async () => {
-        const refreshResponse = await pubApi.post("/api/v1/publish/publink", {}, {
-            params: saleSpaceParams(token),
-        });
+        const refreshResponse = await saleSpaceRequest();
         setSaleSpace(refreshResponse.data);
         return refreshResponse.data;
-    }, [token]);
+    }, [saleSpaceRequest]);
 
     // New orders arrive while the seller keeps the page open. Poll only the
     // standard sale space: yoga and badminton booking consoles refresh their
@@ -205,16 +215,23 @@ const PublinkPage = () => {
     };
 
     /**
-     * The buyer-facing address of this link. The stored publicLink is the token
-     * the server re-mints whenever the sale is extended, so it is preferred
-     * over the browser address, which still carries the old token.
+     * The buyer-facing address of this link. publicLink is the short link path
+     * (/s/<slug>) on every environment minted since the slug existed, so the
+     * shared address stays short, stable and free of the JWT; it is preferred
+     * over the browser address, which carries a possibly older token. Rows
+     * awaiting the backfill still return the token URL and keep working.
      */
     const buildShareUrl = () => {
-        const currentToken = saleSpace?.publicLink || token;
-        if (!currentToken) {
-            return window.location.href;
+        const currentLink = saleSpace?.publicLink;
+        if (currentLink) {
+            return /^https?:\/\//i.test(currentLink)
+                ? currentLink
+                : `${window.location.origin}${currentLink}`;
         }
-        return `${window.location.origin}${window.location.pathname}?token=${encodeURIComponent(currentToken)}`;
+        if (token) {
+            return `${window.location.origin}/publink?token=${encodeURIComponent(token)}`;
+        }
+        return window.location.href;
     };
 
     const handleShareLink = () => {

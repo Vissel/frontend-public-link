@@ -22,6 +22,7 @@ import { pubApi } from "../api";
 import ProductTitleEditor from "./ProductTitleEditor";
 import ShareLinkQrButton from "./ShareLinkQrButton";
 import { getExportLocale } from "../i18n/exportLocale";
+import { salePagePath } from "../util/publicLink";
 
 const DEFAULT_ROWS_PER_PAGE = 10;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25, 50];
@@ -313,6 +314,9 @@ const SaleEnvironmentsTable = ({
               <TableBody>
                 {filtered.map((env, idx) => {
                   const uuid = env.requestUUID || "";
+                  // In-app page of this link; the shareable address stays the
+                  // short link the copy and QR actions hand out.
+                  const pagePath = salePagePath(env.publicLink) || "";
                   return (
                     <TableRow
                       key={uuid || idx}
@@ -322,15 +326,15 @@ const SaleEnvironmentsTable = ({
                           showInactiveLinkError();
                           return;
                         }
-                        if (env.publicLink) {
-                          navigate(env.publicLink);
+                        if (pagePath) {
+                          navigate(pagePath);
                         }
                       }}
                       sx={{ cursor: env.publicLink ? "pointer" : "default" }}
                     >
                       <TableCell>
                         <Link
-                          href={env.envStatus ? addHostToHref(env.publicLink) : undefined}
+                          href={env.envStatus ? addHostToHref(pagePath) : undefined}
                           rel="noopener noreferrer"
                           underline="hover"
                           title={env.envStatus
@@ -373,7 +377,7 @@ const SaleEnvironmentsTable = ({
                                 e.stopPropagation();
                                 handleCopyLink(
                                   `pub-${env.requestUUID || idx}`,
-                                  env.publicLink
+                                  addHostToHref(env.publicLink)
                                 );
                               }}
                               sx={{ minWidth: 60, fontSize: "0.7rem" }}

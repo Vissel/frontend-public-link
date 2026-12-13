@@ -19,6 +19,9 @@ import dayjs from "dayjs";
 import { pubApi } from "../api";
 import CardWrapper from "./CardWrapper";
 import SectionToggleHeader from "./SectionToggleHeader";
+import { salePagePath } from "../util/publicLink";
+
+/** Row route: /s/<slug> when the record carries one, the legacy token URL otherwise. */
 
 const HISTORY_PATH = "/api/v1/bookings/history";
 const PAGE_SIZE = 30;
@@ -42,18 +45,6 @@ const formatBookedAt = (value) => {
     if (!value) return "\u2014";
     const d = dayjs(value);
     return d.isValid() ? d.format("DD/MM/YYYY HH:mm") : value;
-};
-
-/**
- * In-app address of the environment a history row belongs to. The server
- * sends the stored public link, which is the bare minted token; older/other
- * payloads may already carry the full /publink?token= path, so both shapes
- * resolve to the same route.
- */
-const publinkHref = (publicLink) => {
-    if (!publicLink) return null;
-    if (publicLink.startsWith("/")) return publicLink;
-    return `/publink?token=${encodeURIComponent(publicLink)}`;
 };
 
 /**
@@ -199,7 +190,7 @@ const BookingHistory = ({ initialOpen = false, manageHref = null }) => {
                                         // public page. Only rows that actually carry a link
                                         // are clickable; the cursor reflects that so a
                                         // link-less row never promises a destination.
-                                        const href = publinkHref(record.publicLink);
+                                        const href = salePagePath(record.publicLink);
                                         return (
                                             <TableRow
                                                 key={`${record.kind}-${record.recordId}`}

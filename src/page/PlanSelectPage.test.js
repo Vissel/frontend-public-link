@@ -243,3 +243,45 @@ describe("PlanSelectPage way out", () => {
         expect(mockNavigate).toHaveBeenCalledWith("/publink?token=abc");
     });
 });
+
+describe("PlanSelectPage pending order", () => {
+    it("lets the account cancel an order stuck waiting for the admin", async () => {
+        const pending = {
+            data: {
+                state: "WAITING_CONFIRM",
+                planPurpose: "PRODUCT",
+                purposeChosen: true,
+                freePlanUsed: true,
+                activePlan: null,
+                pendingPayment: {
+                    paymentCode: "pay-open",
+                    status: "WAITING_CONFIRM",
+                    paymentToken: "tok",
+                    fee: 20000,
+                    planDay: 14,
+                    envCount: 1,
+                },
+                contactEmail: "s@example.com",
+            },
+        };
+        let currentCalls = 0;
+        pubApi.get.mockImplementation((url) => {
+            if (url.includes("sellerPlan/current")) {
+                currentCalls += 1;
+                return Promise.resolve(currentCalls === 1 ? pending : pickPlanState(true));
+            }
+            return Promise.resolve({ data: { items: [FREE, PAID] } });
+        });
+        pubApi.post.mockResolvedValue({ data: { state: "READY" } });
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: "Cancel pending order" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Cancel order" }));
+
+        await waitFor(() => expect(pubApi.post).toHaveBeenCalledWith(
+            "/api/v1/sellerPlan/cancelPending",
+            { paymentCode: "pay-open" }
+        ));
+        expect(await screen.findByText("Free plan already used")).toBeInTheDocument();
+    });
+});

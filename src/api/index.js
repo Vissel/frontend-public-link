@@ -274,13 +274,22 @@ const createResponseErrorHandler = (instance) => {
   return async (error) => {
     const originalRequest = error.config || {};
 
+    // A failed sign-in is a verdict on the submitted credentials, not an expired
+    // session. Running the refresh/clear path here would bump the storage
+    // generation, remount the whole app subtree (AccountBoundary) and wipe the
+    // login form - including the error message it just set. Leave the 401 to the
+    // login page.
+    const isLoginAttempt = Boolean(originalRequest.url?.includes("/api/v1/auth/basic"));
+
     // Only attempt refresh when:
     // - 401 received
     // - not already retried
     // - not the refresh endpoint itself (avoid infinite loop)
+    // - not a login attempt
     // - a refresh token exists in storage
     if (
       error?.response?.status === 401 &&
+      !isLoginAttempt &&
       !originalRequest._retry &&
       !originalRequest.url?.includes("/api/v1/auth/refresh") &&
       getStoredAuth().refreshToken
@@ -337,12 +346,14 @@ const createResponseErrorHandler = (instance) => {
 
     // Non-retryable 401: the (re)authenticated token was still rejected. Clear the
     // shared session, but never a session belonging to a newer generation than the
-    // one this request carried.
-    if (error?.response?.status === 401) {
+    // one this request carried, and never on a failed sign-in (there is no
+    // session to end, and bumping the generation would remount the login page).
+    if (error?.response?.status === 401 && !isLoginAttempt) {
       const originGeneration = originalRequest._authGeneration;
+      const stored = getStoredAuth();
       if (
-        originGeneration == null ||
-        getStoredAuth().generation === originGeneration
+        stored.isAuthenticated &&
+        (originGeneration == null || stored.generation === originGeneration)
       ) {
         revokeSessionOnServer();
         clearAuthStorage();

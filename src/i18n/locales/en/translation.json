@@ -82,6 +82,8 @@
             "missingAuth": "Login response is missing required authentication data.",
             "noPermission": "You don't have permission to log in.",
             "wrongCredentials": "Wrong username/password.",
+            "accountNotFound": "Account not found.",
+            "accountDisabled": "This account has been deactivated. Please contact an administrator.",
             "unexpected": "An unexpected error occurred during login.",
             "noResponse": "No response from server. Please check your network connection.",
             "setupError": "Error setting up the login request.",
@@ -2011,6 +2013,16 @@
         "writerHint": "Can publish, edit and delete news posts.",
         "unknown": "Unknown role",
         "unknownHint": "This value is not in the role registry, so it grants nothing."
+    },
+    "cancelPendingOrder": {
+        "button": "Cancel pending order",
+        "title": "Cancel the order waiting for payment?",
+        "body": "The order is removed and you can choose a plan again right away.",
+        "help": "Changed your mind or never completed the transfer? Cancel this order to pick another plan.",
+        "warning": "Only cancel if you have not transferred the money. If you already transferred it, contact the admin instead.",
+        "confirm": "Cancel order",
+        "cancelling": "Cancelling…",
+        "failed": "The order could not be cancelled. Please reload the page and try again."
     },
     "adminUsers": {
         "title": "User management",

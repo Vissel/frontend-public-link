@@ -26,6 +26,7 @@ import { pubApi } from "../api";
 import PageContainer from "../components/PageContainer";
 import CardWrapper from "../components/CardWrapper";
 import PaymentInfoPanel from "../components/PaymentInfoPanel";
+import CancelPendingOrderButton from "../components/CancelPendingOrderButton";
 import PlanWindowDialog from "../form/PlanWindowDialog";
 import { formatVND } from "../util/clipboard";
 import {
@@ -450,6 +451,23 @@ const MorePlanPage = () => {
         [t]
     );
 
+    /**
+     * Leaving the open list by cancelling is not a payment settlement, so the
+     * "payment received" banner must not appear for it.
+     */
+    const handleOrderCancelled = useCallback(
+        (next) => {
+            wasOpenRef.current = false;
+            setSettled(false);
+            if (next && next.state) {
+                setState(next);
+            } else {
+                loadState();
+            }
+        },
+        [loadState]
+    );
+
     if (loading) {
         return (
             <PageContainer maxWidth="md">
@@ -666,9 +684,12 @@ const MorePlanPage = () => {
                     <Alert severity="warning">
                         <Stack spacing={1}>
                             <Typography variant="body2">{t("morePlan.orderWithoutInstructions")}</Typography>
-                            <Button variant="outlined" size="small" onClick={() => loadState()} sx={{ alignSelf: "flex-start" }}>
-                                {t("morePlan.retry")}
-                            </Button>
+                            <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+                                <Button variant="outlined" size="small" onClick={() => loadState()} sx={{ alignSelf: { xs: "stretch", sm: "flex-start" } }}>
+                                    {t("morePlan.retry")}
+                                </Button>
+                                <CancelPendingOrderButton onCancelled={handleOrderCancelled} />
+                            </Stack>
                         </Stack>
                     </Alert>
                 )}
@@ -697,6 +718,17 @@ const MorePlanPage = () => {
                             onConfirmed={handleConfirmed}
                             onError={handleConfirmError}
                         />
+                        <CardWrapper>
+                            <Stack spacing={1.5}>
+                                <Typography variant="body2" color="text.secondary">
+                                    {t("cancelPendingOrder.help")}
+                                </Typography>
+                                <CancelPendingOrderButton
+                                    paymentCode={pending.paymentCode || ""}
+                                    onCancelled={handleOrderCancelled}
+                                />
+                            </Stack>
+                        </CardWrapper>
                     </>
                 )}
 

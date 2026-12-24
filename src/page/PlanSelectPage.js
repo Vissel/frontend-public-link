@@ -22,6 +22,7 @@ import PageContainer from "../components/PageContainer";
 import CardWrapper from "../components/CardWrapper";
 import OnboardingSteps from "../components/OnboardingSteps";
 import PaymentInfoPanel from "../components/PaymentInfoPanel";
+import CancelPendingOrderButton from "../components/CancelPendingOrderButton";
 import PlanWindowDialog from "../form/PlanWindowDialog";
 import { formatVND } from "../util/clipboard";
 import {
@@ -229,6 +230,11 @@ const PlanSelectPage = () => {
         [t]
     );
 
+    const handleOrderCancelled = useCallback(() => {
+        setError("");
+        loadState();
+    }, [loadState]);
+
     /**
      * Move the account onto the other plan group. Deliberately a confirmed, named
      * action rather than a filter: buying the wrong kind of plan is the mistake
@@ -370,9 +376,12 @@ const PlanSelectPage = () => {
                     <Alert severity="warning">
                         <Stack spacing={1}>
                             <Typography variant="body2">{t("plans.orderWithoutInstructions")}</Typography>
-                            <Button variant="outlined" size="small" onClick={() => loadState()} sx={{ alignSelf: "flex-start" }}>
-                                {t("plans.retry")}
-                            </Button>
+                            <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+                                <Button variant="outlined" size="small" onClick={() => loadState()} sx={{ alignSelf: { xs: "stretch", sm: "flex-start" } }}>
+                                    {t("plans.retry")}
+                                </Button>
+                                <CancelPendingOrderButton onCancelled={handleOrderCancelled} />
+                            </Stack>
                         </Stack>
                     </Alert>
                 )}
@@ -639,6 +648,17 @@ const PlanSelectPage = () => {
                             onConfirmed={handleConfirmed}
                             onError={handleConfirmError}
                         />
+                        <CardWrapper>
+                            <Stack spacing={1.5}>
+                                <Typography variant="body2" color="text.secondary">
+                                    {t("cancelPendingOrder.help")}
+                                </Typography>
+                                <CancelPendingOrderButton
+                                    paymentCode={pending.paymentCode || ""}
+                                    onCancelled={handleOrderCancelled}
+                                />
+                            </Stack>
+                        </CardWrapper>
                     </>
                 )}
             </Stack>

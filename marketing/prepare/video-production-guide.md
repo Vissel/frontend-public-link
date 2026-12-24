@@ -87,3 +87,24 @@ big-Vietnamese-text style and includes a real scannable QR to `share-link.top`.
   Edit the scene text, colors, or timing at the bottom of `render_promo.py` (`build_product()` / `build_yoga()`).
 - **Use as-is** for the Day 1 / Day 3 debuts, or as a storyboard animatic to guide a nicer CapCut rebuild with
   real app clips.
+
+## H. Screenshot-cut shorts (10s each, real app UI)
+
+`render_promo_screens.py` cuts three 10-second 9:16 shorts straight from the real app screenshots in
+`video_assets/standard-product/` (no drawn mockups). Each scene = brand gradient + big Vietnamese headline +
+the screenshot **extracted** (cropped to its meaningful region, tokens/localhost URLs masked) on a floating
+white card + caption pill; silent, H.264 1080x1920@30.
+
+| File | Story (10s) | Beats |
+|------|-------------|-------|
+| `video-3-seller-journey.mp4` | bán online không cần website | hook -> tạo tài khoản -> điền tên+giá -> link+QR -> giá 3.000đ |
+| `video-4-buyer-order.mp4` | khách mở link là đặt | hook -> trang bán -> form đặt hàng -> thành công -> bảng đơn -> CTA |
+| `video-5-minimal-fee.mp4` | phí siêu nhỏ | hook -> gói 0đ 5 ngày -> chi tiết 3.000đ -> VietQR -> CTA 0đ->3.000đ |
+
+- **Regenerate / tweak:** `python3 render_promo_screens.py` (same deps as `render_promo.py`, which it reuses
+  for the gradient/CTA/encoder). `python3 render_promo_screens.py preview` writes one still per scene plus
+  `/tmp/prev_sheet.png` for a fast layout check without encoding.
+- Storyboards live in `seller_scenes()` / `buyer_scenes()` / `fee_scenes()`; per-shot crop rects, masks and
+  captions are arguments to `extract()` / `scene_shot()`. Durations in each list must sum to exactly 10.0s.
+- Fee claims on screen match the live plan grid: **0 VND = 5 ngày · 1 link** (no transfer), paid from
+  **3.000 VND = 1 ngày · 1 link** - re-check the grid screenshot before changing any price text.

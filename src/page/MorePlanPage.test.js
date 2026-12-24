@@ -323,3 +323,77 @@ describe("MorePlanPage convert tab", () => {
         expect(await screen.findByText(/When should the 20,000 VND plan start/)).toBeInTheDocument();
     });
 });
+
+describe("MorePlanPage pending order", () => {
+    const ready = () => ({
+        ...moreState([PRODUCT_15K]).data,
+        state: "READY",
+        pendingPayment: null,
+        remainingQuota: 1,
+    });
+    const pendingState = {
+        state: "WAITING_CONFIRM",
+        planPurpose: "BOOKING",
+        remainingQuota: 0,
+        coverageEndDate: "2026-12-16",
+        contactEmail: "s@example.com",
+        activePlans: [PRODUCT_15K],
+        pendingPayment: {
+            paymentCode: "pay-open",
+            status: "WAITING_CONFIRM",
+            paymentToken: "tok",
+            fee: 20000,
+            planDay: 14,
+            envCount: 1,
+        },
+    };
+
+    const stubPending = () => {
+        pubApi.get.mockImplementation((url) =>
+            Promise.resolve(url.includes("moreState")
+                ? { data: pendingState }
+                : { data: { items: [DEARER_35K] } }));
+    };
+
+    /**
+     * An order left waiting for the admin used to hide every tab and block the
+     * catalogue with no way out. Cancelling it has to bring the buy UI straight
+     * back, and must not pretend the payment was settled.
+     */
+    it("offers cancel and returns to the buy tab without a paid banner", async () => {
+        stubPending();
+        pubApi.post.mockResolvedValue({ data: ready() });
+        renderPage();
+
+        expect(await screen.findByRole("button", { name: "Cancel pending order" })).toBeInTheDocument();
+        expect(screen.queryByRole("tab", { name: "Buy another plan" })).toBeNull();
+
+        fireEvent.click(screen.getByRole("button", { name: "Cancel pending order" }));
+        expect(await screen.findByText("Cancel the order waiting for payment?")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
+
+        await waitFor(() => expect(pubApi.post).toHaveBeenCalledWith(
+            "/api/v1/sellerPlan/cancelPending",
+            { paymentCode: "pay-open" }
+        ));
+        expect(await screen.findByRole("tab", { name: "Buy another plan" })).toBeInTheDocument();
+        expect(screen.queryByText("Payment received. Your new plan is running.")).toBeNull();
+    });
+
+    it("keeps the dialog open with the server reason when cancelling fails", async () => {
+        stubPending();
+        pubApi.post.mockRejectedValue({
+            response: {
+                status: 409,
+                data: { message: "This order is no longer waiting for payment. Please reload the page." },
+            },
+        });
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: "Cancel pending order" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Cancel order" }));
+
+        expect(await screen.findByText(/no longer waiting for payment/)).toBeInTheDocument();
+        expect(screen.getByText("Cancel the order waiting for payment?")).toBeInTheDocument();
+    });
+});

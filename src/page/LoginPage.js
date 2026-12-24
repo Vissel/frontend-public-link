@@ -73,6 +73,24 @@ const LoginPage = () => {
     }
   };
 
+  /**
+   * Translate the gateway's sign-in verdict by its code: wrong password, no such
+   * account, deactivated account. Unknown codes fall back to the server text.
+   */
+  const loginErrorMessage = (data) => {
+    if (!data) return "";
+    switch (data.code) {
+      case "AUTH_001":
+        return t("login.errors.wrongCredentials");
+      case "AUTH_011":
+        return t("login.errors.accountNotFound");
+      case "AUTH_009":
+        return t("login.errors.accountDisabled");
+      default:
+        return typeof data.message === "string" ? data.message : "";
+    }
+  };
+
   const handleLogin = async (event) => {
     event.preventDefault();
     setError("");
@@ -159,8 +177,9 @@ const LoginPage = () => {
     } catch (err) {
       console.error("Login error:", err);
       if (err.response) {
-        if (err.response.data && err.response.data.message) {
-          setError(err.response.data.message);
+        const message = loginErrorMessage(err.response.data);
+        if (message) {
+          setError(message);
         } else if (err.response.status === 401 || err.response.status === 403) {
           setError(t("login.errors.wrongCredentials"));
         } else {

@@ -38,7 +38,7 @@ function Footer() {
             </Link>
           </Typography>
           <Typography variant="caption" component="p" sx={{ m: 0, lineHeight: 1.2 }}>
-            version 2.3.5
+            version 2.3.6
 
           </Typography>
           {/* A plain mailto: opens the visitor's mail app directly - no

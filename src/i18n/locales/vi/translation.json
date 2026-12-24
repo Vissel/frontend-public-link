@@ -37,7 +37,7 @@
         "login": "Đăng nhập",
         "register": "Đăng ký",
         "setup": "Cài đặt",
-        "morePlan": "Gói bán hàng",
+        "morePlan": "Mua thêm gói",
         "manage": "Quản lý",
         "news": "Tin tức",
         "userManagement": "QL Người dùng",
@@ -82,6 +82,8 @@
             "missingAuth": "Phản hồi đăng nhập thiếu dữ liệu xác thực cần thiết.",
             "noPermission": "Bạn không có quyền đăng nhập.",
             "wrongCredentials": "Sai tên đăng nhập/mật khẩu.",
+            "accountNotFound": "Không tìm thấy tài khoản.",
+            "accountDisabled": "Tài khoản này đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.",
             "unexpected": "Đã xảy ra lỗi không mong muốn trong quá trình đăng nhập.",
             "noResponse": "Không có phản hồi từ máy chủ. Vui lòng kiểm tra kết nối mạng.",
             "setupError": "Lỗi khi thiết lập yêu cầu đăng nhập.",
@@ -244,14 +246,14 @@
         "bookingPlanTitle": "Gói đã mua"
     },
     "morePlan": {
-        "title": "Gói bán hàng",
+        "title": "Mua thêm gói",
         "subtitle": "Thêm liên kết sản phẩm hoặc thêm ngày trên nền gói bạn đang trả phí. Quản trị viên sẽ kiểm tra giao dịch và kích hoạt đơn hàng.",
         "summaryTitle": "Bạn đang trả phí cho những gì",
         "remaining": "Liên kết còn lại",
         "coverage": "Được tính đến",
         "noPlans": "Hiện không có gói nào đang chạy. Hãy mua một gói bên dưới để bắt đầu bán hàng.",
         "tabs": {
-            "buy": "Gói bán hàng",
+            "buy": "Mua thêm gói",
             "extend": "Mua thêm ngày",
             "convert": "Chuyển đổi gói"
         },
@@ -2011,6 +2013,16 @@
         "writerHint": "Được đăng, sửa và xóa bài viết tin tức.",
         "unknown": "Vai không rõ",
         "unknownHint": "Giá trị này không có trong danh sách vai nên không cấp quyền gì."
+    },
+    "cancelPendingOrder": {
+        "button": "Hủy đơn chờ thanh toán",
+        "title": "Hủy đơn đang chờ thanh toán?",
+        "body": "Đơn hàng sẽ bị hủy và bạn có thể chọn lại gói ngay lập tức.",
+        "help": "Chưa chuyển khoản hoặc đổi ý? Hãy hủy đơn này để chọn lại gói khác.",
+        "warning": "Chỉ hủy khi bạn chưa chuyển tiền. Nếu đã chuyển khoản, hãy liên hệ quản trị viên.",
+        "confirm": "Hủy đơn",
+        "cancelling": "Đang hủy…",
+        "failed": "Không hủy được đơn hàng. Vui lòng tải lại trang và thử lại."
     },
     "adminUsers": {
         "title": "Quản lý người dùng",
